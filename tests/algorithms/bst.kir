@@ -1,0 +1,81 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func create_node(i32 %val) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(24)
+    store i32 %val, ptr<i8> %node
+
+    %left_ptr = getelementptr i64 %node, 1
+    store i64 0, ptr<i64> %left_ptr
+
+    %right_ptr = getelementptr i64 %node, 2
+    store i64 0, ptr<i64> %right_ptr
+
+    ret ptr<i8> %node
+}
+
+func insert(ptr<i8> %root, i32 %val) -> ptr<i8> {
+entry:
+    %is_null = eq i64 %root, 0
+    br_cond %is_null, create_new, check_val
+
+create_new:
+    %new_node = call ptr<i8> create_node(%val)
+    ret ptr<i8> %new_node
+
+check_val:
+    %root_val = load i32, ptr<i8> %root
+    %lt = lt i32 %val, %root_val
+    br_cond %lt, insert_left, insert_right
+
+insert_left:
+    %left_ptr_addr = getelementptr i64 %root, 1
+    %left_child = load i64, ptr<i64> %left_ptr_addr
+    %new_left = call ptr<i8> insert(%left_child, %val)
+    store i64 %new_left, ptr<i64> %left_ptr_addr
+    ret ptr<i8> %root
+
+insert_right:
+    %right_ptr_addr = getelementptr i64 %root, 2
+    %right_child = load i64, ptr<i64> %right_ptr_addr
+    %new_right = call ptr<i8> insert(%right_child, %val)
+    store i64 %new_right, ptr<i64> %right_ptr_addr
+    ret ptr<i8> %root
+}
+
+func inorder(ptr<i8> %root) -> unit {
+entry:
+    %is_null = eq i64 %root, 0
+    br_cond %is_null, end, traverse
+
+traverse:
+    %left_ptr_addr = getelementptr i64 %root, 1
+    %left_child = load i64, ptr<i64> %left_ptr_addr
+    call unit inorder(%left_child)
+
+    %val = load i32, ptr<i8> %root
+    call unit print_int(%val)
+
+    %right_ptr_addr = getelementptr i64 %root, 2
+    %right_child = load i64, ptr<i64> %right_ptr_addr
+    call unit inorder(%right_child)
+    br end
+
+end:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %root = call ptr<i8> create_node(50)
+    %_1 = call ptr<i8> insert(%root, 30)
+    %_2 = call ptr<i8> insert(%root, 20)
+    %_3 = call ptr<i8> insert(%root, 40)
+    %_4 = call ptr<i8> insert(%root, 70)
+    %_5 = call ptr<i8> insert(%root, 60)
+    %_6 = call ptr<i8> insert(%root, 80)
+
+    call unit inorder(%root)
+    ret i32 0
+}

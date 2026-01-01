@@ -1,0 +1,25 @@
+decl print_int(i32 %x) -> unit
+
+func fib(i32 %n) -> i32 {
+entry:
+    %lt2 = lt i32 %n, 2
+    br_cond %lt2, base, recurse
+
+base:
+    ret i32 %n
+
+recurse:
+    %n1 = sub i32 %n, 1
+    %f1 = call i32 fib(%n1)
+    %n2 = sub i32 %n, 2
+    %f2 = call i32 fib(%n2)
+    %res = add i32 %f1, %f2
+    ret i32 %res
+}
+
+func main() -> i32 {
+entry:
+    %res = call i32 fib(10)
+    call unit print_int(%res)
+    ret i32 0
+}

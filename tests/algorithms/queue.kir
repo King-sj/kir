@@ -1,0 +1,86 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl kir_free(ptr<i8> %ptr) -> unit
+decl print_int(i32 %x) -> unit
+
+func create_node(i32 %val) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(16)
+    store i32 %val, ptr<i8> %node
+    %next_ptr = getelementptr i64 %node, 1
+    store i64 0, ptr<i64> %next_ptr
+    ret ptr<i8> %node
+}
+
+func enqueue(ptr<i8> %queue, i32 %val) -> unit {
+entry:
+    %new_node = call ptr<i8> create_node(%val)
+
+    %tail_ptr_addr = getelementptr i64 %queue, 1
+    %tail = load i64, ptr<i64> %tail_ptr_addr
+
+    %is_empty = eq i64 %tail, 0
+    br_cond %is_empty, first_node, append_node
+
+first_node:
+    store i64 %new_node, ptr<i64> %queue
+    store i64 %new_node, ptr<i64> %tail_ptr_addr
+    ret unit 0
+
+append_node:
+    %tail_next = getelementptr i64 %tail, 1
+    store i64 %new_node, ptr<i64> %tail_next
+    store i64 %new_node, ptr<i64> %tail_ptr_addr
+    ret unit 0
+}
+
+func dequeue(ptr<i8> %queue) -> i32 {
+entry:
+    %head = load i64, ptr<i64> %queue
+    %is_empty = eq i64 %head, 0
+    br_cond %is_empty, empty, do_dequeue
+
+empty:
+    ret i32 -1
+
+do_dequeue:
+    %val = load i32, ptr<i8> %head
+    %next_ptr = getelementptr i64 %head, 1
+    %next_node = load i64, ptr<i64> %next_ptr
+
+    store i64 %next_node, ptr<i64> %queue
+
+    %is_now_empty = eq i64 %next_node, 0
+    br_cond %is_now_empty, update_tail, finish
+
+update_tail:
+    %tail_ptr_addr = getelementptr i64 %queue, 1
+    store i64 0, ptr<i64> %tail_ptr_addr
+    br finish
+
+finish:
+    call unit kir_free(%head)
+    ret i32 %val
+}
+
+func main() -> i32 {
+entry:
+    %queue = call ptr<i8> kir_malloc(16)
+    store i64 0, ptr<i64> %queue
+    %tail_ptr = getelementptr i64 %queue, 1
+    store i64 0, ptr<i64> %tail_ptr
+
+    call unit enqueue(%queue, 10)
+    call unit enqueue(%queue, 20)
+    call unit enqueue(%queue, 30)
+
+    %v1 = call i32 dequeue(%queue)
+    call unit print_int(%v1)
+
+    %v2 = call i32 dequeue(%queue)
+    call unit print_int(%v2)
+
+    %v3 = call i32 dequeue(%queue)
+    call unit print_int(%v3)
+
+    ret i32 0
+}

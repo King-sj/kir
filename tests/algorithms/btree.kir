@@ -1,0 +1,383 @@
+
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+// B-Tree implementation (Minimum degree t=2)
+// Max keys = 2*t - 1 = 3
+// Max children = 2*t = 4
+
+// Node layout (size 56):
+// 0: n (i32)
+// 4: leaf (i32)
+// 8: key0 (i32)
+// 12: key1 (i32)
+// 16: key2 (i32)
+// 20: padding
+// 24: child0 (ptr)
+// 32: child1 (ptr)
+// 40: child2 (ptr)
+// 48: child3 (ptr)
+
+func allocate_node(i32 %is_leaf) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(56)
+
+    // node->n = 0
+    %n_ptr = getelementptr i8 %node, 0
+    store i32 0, ptr<i8> %n_ptr
+
+    // node->leaf = is_leaf
+    %leaf_ptr = getelementptr i8 %node, 4
+    store i32 %is_leaf, ptr<i8> %leaf_ptr
+
+    ret ptr<i8> %node
+}
+
+// Helper to get key at index
+func get_key(ptr<i8> %node, i32 %idx) -> i32 {
+entry:
+    %offset = mul i32 %idx, 4
+    %total_offset = add i32 %offset, 8
+    %ptr = getelementptr i8 %node, %total_offset
+    %val = load i32, ptr<i8> %ptr
+    ret i32 %val
+}
+
+// Helper to set key at index
+func set_key(ptr<i8> %node, i32 %idx, i32 %val) -> unit {
+entry:
+    %offset = mul i32 %idx, 4
+    %total_offset = add i32 %offset, 8
+    %ptr = getelementptr i8 %node, %total_offset
+    store i32 %val, ptr<i8> %ptr
+    ret unit 0
+}
+
+// Helper to get child at index
+func get_child(ptr<i8> %node, i32 %idx) -> ptr<i8> {
+entry:
+    %offset = mul i32 %idx, 8
+    %total_offset = add i32 %offset, 24
+    %ptr = getelementptr i8 %node, %total_offset
+    %val = load ptr<i8>, ptr<i8> %ptr
+    ret ptr<i8> %val
+}
+
+// Helper to set child at index
+func set_child(ptr<i8> %node, i32 %idx, ptr<i8> %child) -> unit {
+entry:
+    %offset = mul i32 %idx, 8
+    %total_offset = add i32 %offset, 24
+    %ptr = getelementptr i8 %node, %total_offset
+    store ptr<i8> %child, ptr<i8> %ptr
+    ret unit 0
+}
+
+// Split child y (index i) of node x
+func split_child(ptr<i8> %x, i32 %i) -> unit {
+entry:
+    %j_ptr = alloc_stack i32
+    %jk_ptr = alloc_stack i32
+
+    // y = x->children[i]
+    %y = call ptr<i8> get_child(%x, %i)
+
+    // z = allocate_node(y->leaf)
+    %leaf_ptr = getelementptr i8 %y, 4
+    %is_leaf = load i32, ptr<i8> %leaf_ptr
+    %z = call ptr<i8> allocate_node(%is_leaf)
+
+    // z->n = t - 1 = 1
+    %z_n_ptr = getelementptr i8 %z, 0
+    store i32 1, ptr<i8> %z_n_ptr
+
+    // z->keys[0] = y->keys[t] = y->keys[2]
+    %k2 = call i32 get_key(%y, 2)
+    call unit set_key(%z, 0, %k2)
+
+    // if not leaf, move children
+    %cond_leaf = eq i32 %is_leaf, 0
+    br_cond %cond_leaf, move_children, update_n
+
+move_children:
+    %c2 = call ptr<i8> get_child(%y, 2)
+    call unit set_child(%z, 0, %c2)
+    %c3 = call ptr<i8> get_child(%y, 3)
+    call unit set_child(%z, 1, %c3)
+    br update_n
+
+update_n:
+    // y->n = t - 1 = 1
+    %y_n_ptr = getelementptr i8 %y, 0
+    store i32 1, ptr<i8> %y_n_ptr
+
+    // Shift children of x to make room for z at x->children[i+1]
+    %x_n_ptr = getelementptr i8 %x, 0
+    %x_n = load i32, ptr<i8> %x_n_ptr
+
+    // j = x_n
+    store i32 %x_n, ptr<i32> %j_ptr
+    br loop_shift_children
+
+loop_shift_children:
+    %j = load i32, ptr<i32> %j_ptr
+    %cond_shift = gt i32 %j, %i
+    br_cond %cond_shift, loop_shift_children_body, insert_child_z
+
+loop_shift_children_body:
+    // x->children[j+1] = x->children[j]
+    %j_plus_1 = add i32 %j, 1
+    %child_j = call ptr<i8> get_child(%x, %j)
+    call unit set_child(%x, %j_plus_1, %child_j)
+
+    %j_next = sub i32 %j, 1
+    store i32 %j_next, ptr<i32> %j_ptr
+    br loop_shift_children
+
+insert_child_z:
+    // x->children[i+1] = z
+    %i_plus_1 = add i32 %i, 1
+    call unit set_child(%x, %i_plus_1, %z)
+
+    // Shift keys of x to make room for y->keys[1] at x->keys[i]
+    // j = x_n - 1
+    %j_keys = sub i32 %x_n, 1
+    store i32 %j_keys, ptr<i32> %jk_ptr
+    br loop_shift_keys
+
+loop_shift_keys:
+    %jk = load i32, ptr<i32> %jk_ptr
+    %cond_shift_keys = ge i32 %jk, %i
+    br_cond %cond_shift_keys, loop_shift_keys_body, insert_key_mid
+
+loop_shift_keys_body:
+    // x->keys[jk+1] = x->keys[jk]
+    %jk_plus_1 = add i32 %jk, 1
+    %key_jk = call i32 get_key(%x, %jk)
+    call unit set_key(%x, %jk_plus_1, %key_jk)
+
+    %jk_next = sub i32 %jk, 1
+    store i32 %jk_next, ptr<i32> %jk_ptr
+    br loop_shift_keys
+
+insert_key_mid:
+    // x->keys[i] = y->keys[1]
+    %mid_key = call i32 get_key(%y, 1)
+    call unit set_key(%x, %i, %mid_key)
+
+    // x->n = x->n + 1
+    %x_n_new = add i32 %x_n, 1
+    store i32 %x_n_new, ptr<i8> %x_n_ptr
+
+    ret unit 0
+}
+
+func insert_non_full(ptr<i8> %x, i32 %k) -> unit {
+entry:
+    %curr_ptr = alloc_stack i32
+    %idx_int_ptr = alloc_stack i32
+
+    %n_ptr = getelementptr i8 %x, 0
+    %n = load i32, ptr<i8> %n_ptr
+
+    %leaf_ptr = getelementptr i8 %x, 4
+    %is_leaf = load i32, ptr<i8> %leaf_ptr
+
+    %cond_leaf = ne i32 %is_leaf, 0
+    br_cond %cond_leaf, leaf_init, insert_internal
+
+leaf_init:
+    %idx_init = sub i32 %n, 1
+    store i32 %idx_init, ptr<i32> %curr_ptr
+    br leaf_loop
+
+leaf_loop:
+    %curr = load i32, ptr<i32> %curr_ptr
+
+    %c1 = ge i32 %curr, 0
+    br_cond %c1, leaf_check_val, leaf_insert_now
+
+leaf_check_val:
+    %kval = call i32 get_key(%x, %curr)
+    %c2 = gt i32 %kval, %k
+    br_cond %c2, leaf_move, leaf_insert_now
+
+leaf_move:
+    %curr_p1 = add i32 %curr, 1
+    %kv = call i32 get_key(%x, %curr)
+    call unit set_key(%x, %curr_p1, %kv)
+    %curr_next = sub i32 %curr, 1
+    store i32 %curr_next, ptr<i32> %curr_ptr
+    br leaf_loop
+
+leaf_insert_now:
+    // Insert at curr + 1
+    %ins_idx = add i32 %curr, 1
+    call unit set_key(%x, %ins_idx, %k)
+
+    // n = n + 1
+    %n_new = add i32 %n, 1
+    store i32 %n_new, ptr<i8> %n_ptr
+    ret unit 0
+
+insert_internal:
+    %ii = sub i32 %n, 1
+    store i32 %ii, ptr<i32> %idx_int_ptr
+    br internal_loop
+
+internal_loop:
+    %idx_int = load i32, ptr<i32> %idx_int_ptr
+    %cond_int_1 = ge i32 %idx_int, 0
+    br_cond %cond_int_1, internal_check, internal_found
+
+internal_check:
+    %k_int = call i32 get_key(%x, %idx_int)
+    %cond_int_2 = gt i32 %k_int, %k
+    br_cond %cond_int_2, internal_dec, internal_found
+
+internal_dec:
+    %idx_int_next = sub i32 %idx_int, 1
+    store i32 %idx_int_next, ptr<i32> %idx_int_ptr
+    br internal_loop
+
+internal_found:
+    // child index is idx_int + 1
+    %child_idx = add i32 %idx_int, 1
+    %child_ptr = call ptr<i8> get_child(%x, %child_idx)
+
+    // Check if child is full (n == 3)
+    %child_n_ptr = getelementptr i8 %child_ptr, 0
+    %child_n = load i32, ptr<i8> %child_n_ptr
+
+    %is_full = eq i32 %child_n, 3
+    br_cond %is_full, split_and_descend, just_descend
+
+split_and_descend:
+    call unit split_child(%x, %child_idx)
+
+    // After split, x has a new key at child_idx.
+    %key_at_idx = call i32 get_key(%x, %child_idx)
+    %go_right = gt i32 %k, %key_at_idx
+    br_cond %go_right, descend_right, descend_left
+
+descend_right:
+    %child_idx_right = add i32 %child_idx, 1
+    %child_right = call ptr<i8> get_child(%x, %child_idx_right)
+    call unit insert_non_full(%child_right, %k)
+    ret unit 0
+
+descend_left:
+    %child_left = call ptr<i8> get_child(%x, %child_idx)
+    call unit insert_non_full(%child_left, %k)
+    ret unit 0
+
+just_descend:
+    call unit insert_non_full(%child_ptr, %k)
+    ret unit 0
+}
+
+func insert(ptr<ptr<i8>> %root_ptr_ptr, i32 %k) -> unit {
+entry:
+    %root = load ptr<i8>, ptr<ptr<i8>> %root_ptr_ptr
+
+    %n_ptr = getelementptr i8 %root, 0
+    %n = load i32, ptr<i8> %n_ptr
+
+    %is_full = eq i32 %n, 3
+    br_cond %is_full, root_full, root_not_full
+
+root_full:
+    // Create new root
+    %s = call ptr<i8> allocate_node(0) // not leaf
+    store ptr<i8> %s, ptr<ptr<i8>> %root_ptr_ptr
+
+    // s->children[0] = root
+    call unit set_child(%s, 0, %root)
+
+    // split root
+    call unit split_child(%s, 0)
+
+    // insert into s
+    call unit insert_non_full(%s, %k)
+    ret unit 0
+
+root_not_full:
+    call unit insert_non_full(%root, %k)
+    ret unit 0
+}
+
+func traverse(ptr<i8> %node) -> unit {
+entry:
+    %i_ptr = alloc_stack i32
+
+    %n_ptr = getelementptr i8 %node, 0
+    %n = load i32, ptr<i8> %n_ptr
+
+    %leaf_ptr = getelementptr i8 %node, 4
+    %is_leaf = load i32, ptr<i8> %leaf_ptr
+
+    store i32 0, ptr<i32> %i_ptr
+    br loop_trav
+
+loop_trav:
+    %curr = load i32, ptr<i32> %i_ptr
+    %cond = lt i32 %curr, %n
+    br_cond %cond, loop_trav_body, loop_trav_end
+
+loop_trav_body:
+    // if not leaf, traverse child[curr]
+    %not_leaf = eq i32 %is_leaf, 0
+    br_cond %not_leaf, trav_child, print_key
+
+trav_child:
+    %child = call ptr<i8> get_child(%node, %curr)
+    call unit traverse(%child)
+    br print_key
+
+print_key:
+    %key = call i32 get_key(%node, %curr)
+    call unit print_int(%key)
+
+    %next = add i32 %curr, 1
+    store i32 %next, ptr<i32> %i_ptr
+    br loop_trav
+
+loop_trav_end:
+    // if not leaf, traverse child[n]
+    %not_leaf_end = eq i32 %is_leaf, 0
+    br_cond %not_leaf_end, trav_last_child, done
+
+trav_last_child:
+    %last_child = call ptr<i8> get_child(%node, %n)
+    call unit traverse(%last_child)
+    br done
+
+done:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    // Root pointer on stack
+    %root_ptr_ptr = alloc_stack ptr<i8>
+
+    // Initial root (leaf)
+    %root = call ptr<i8> allocate_node(1)
+    store ptr<i8> %root, ptr<ptr<i8>> %root_ptr_ptr
+
+    // Insert keys: 10, 20, 5, 6, 12, 30, 7, 17
+    call unit insert(%root_ptr_ptr, 10)
+    call unit insert(%root_ptr_ptr, 20)
+    call unit insert(%root_ptr_ptr, 5)
+    call unit insert(%root_ptr_ptr, 6)
+    call unit insert(%root_ptr_ptr, 12)
+    call unit insert(%root_ptr_ptr, 30)
+    call unit insert(%root_ptr_ptr, 7)
+    call unit insert(%root_ptr_ptr, 17)
+
+    // Traverse
+    %final_root = load ptr<i8>, ptr<ptr<i8>> %root_ptr_ptr
+    call unit traverse(%final_root)
+
+    ret i32 0
+}

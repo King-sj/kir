@@ -1,0 +1,150 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func bfs(ptr<i8> %adj, i32 %nodes, i32 %start_node) -> unit {
+entry:
+    %visited = call ptr<i8> kir_malloc(20)
+
+    %i_ptr = alloc_stack i32
+    store i32 0, ptr<i32> %i_ptr
+    br init_visited
+
+init_visited:
+    %i = load i32, ptr<i32> %i_ptr
+    %lt = lt i32 %i, %nodes
+    br_cond %lt, init_body, start_bfs
+
+init_body:
+    %offset = mul i32 %i, 4
+    %ptr = getelementptr i8 %visited, %offset
+    store i32 0, ptr<i32> %ptr
+
+    %next_i = add i32 %i, 1
+    store i32 %next_i, ptr<i32> %i_ptr
+    br init_visited
+
+start_bfs:
+    %queue = call ptr<i8> kir_malloc(400)
+    %q_head = alloc_stack i32
+    store i32 0, ptr<i32> %q_head
+    %q_tail = alloc_stack i32
+    store i32 0, ptr<i32> %q_tail
+
+    %tail_idx = load i32, ptr<i32> %q_tail
+    %q_offset = mul i32 %tail_idx, 4
+    %q_ptr = getelementptr i8 %queue, %q_offset
+    store i32 %start_node, ptr<i32> %q_ptr
+
+    %new_tail = add i32 %tail_idx, 1
+    store i32 %new_tail, ptr<i32> %q_tail
+
+    %start_offset = mul i32 %start_node, 4
+    %vis_ptr = getelementptr i8 %visited, %start_offset
+    store i32 1, ptr<i32> %vis_ptr
+
+    br bfs_loop
+
+bfs_loop:
+    %h = load i32, ptr<i32> %q_head
+    %t = load i32, ptr<i32> %q_tail
+    %not_empty = lt i32 %h, %t
+    br_cond %not_empty, process_node, end
+
+process_node:
+    %h_idx = load i32, ptr<i32> %q_head
+    %q_off = mul i32 %h_idx, 4
+    %curr_q_ptr = getelementptr i8 %queue, %q_off
+    %curr = load i32, ptr<i32> %curr_q_ptr
+
+    call unit print_int(%curr)
+
+    %new_head = add i32 %h_idx, 1
+    store i32 %new_head, ptr<i32> %q_head
+
+    %neighbor = alloc_stack i32
+    store i32 0, ptr<i32> %neighbor
+    br neighbor_loop
+
+neighbor_loop:
+    %n = load i32, ptr<i32> %neighbor
+    %n_lt = lt i32 %n, %nodes
+    br_cond %n_lt, check_edge, bfs_loop
+
+check_edge:
+    %row_offset = mul i32 %curr, %nodes
+    %total_idx = add i32 %row_offset, %n
+    %byte_offset = mul i32 %total_idx, 4
+    %edge_ptr = getelementptr i8 %adj, %byte_offset
+    %has_edge = load i32, ptr<i32> %edge_ptr
+
+    %is_edge = eq i32 %has_edge, 1
+    br_cond %is_edge, check_visited, next_neighbor
+
+check_visited:
+    %vis_off = mul i32 %n, 4
+    %v_ptr = getelementptr i8 %visited, %vis_off
+    %is_vis = load i32, ptr<i32> %v_ptr
+
+    %not_vis = eq i32 %is_vis, 0
+    br_cond %not_vis, enqueue_neighbor, next_neighbor
+
+enqueue_neighbor:
+    store i32 1, ptr<i32> %v_ptr
+
+    %t_idx = load i32, ptr<i32> %q_tail
+    %q_dest_off = mul i32 %t_idx, 4
+    %q_dest = getelementptr i8 %queue, %q_dest_off
+    store i32 %n, ptr<i32> %q_dest
+
+    %nt = add i32 %t_idx, 1
+    store i32 %nt, ptr<i32> %q_tail
+    br next_neighbor
+
+next_neighbor:
+    %curr_n = load i32, ptr<i32> %neighbor
+    %next_n = add i32 %curr_n, 1
+    store i32 %next_n, ptr<i32> %neighbor
+    br neighbor_loop
+
+end:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %adj = call ptr<i8> kir_malloc(100)
+
+    %i_ptr = alloc_stack i32
+    store i32 0, ptr<i32> %i_ptr
+    br clear_loop
+
+clear_loop:
+    %i = load i32, ptr<i32> %i_ptr
+    %lt = lt i32 %i, 25
+    br_cond %lt, clear_body, setup_graph
+
+clear_body:
+    %off = mul i32 %i, 4
+    %ptr = getelementptr i8 %adj, %off
+    store i32 0, ptr<i32> %ptr
+    %ni = add i32 %i, 1
+    store i32 %ni, ptr<i32> %i_ptr
+    br clear_loop
+
+setup_graph:
+    %p01 = getelementptr i8 %adj, 4
+    store i32 1, ptr<i32> %p01
+
+    %p02 = getelementptr i8 %adj, 8
+    store i32 1, ptr<i32> %p02
+
+    %p13 = getelementptr i8 %adj, 32
+    store i32 1, ptr<i32> %p13
+
+    %p24 = getelementptr i8 %adj, 56
+    store i32 1, ptr<i32> %p24
+
+    call unit bfs(%adj, 5, 0)
+
+    ret i32 0
+}

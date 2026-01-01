@@ -1,0 +1,120 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func create_node(i32 %key, i32 %val) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(24)
+    store i32 %key, ptr<i8> %node
+
+    %val_ptr = getelementptr i8 %node, 4
+    store i32 %val, ptr<i32> %val_ptr
+
+    %next_ptr = getelementptr i8 %node, 8
+    store i64 0, ptr<i64> %next_ptr
+
+    ret ptr<i8> %node
+}
+
+func hash(i32 %key) -> i32 {
+entry:
+    %rem = rem i32 %key, 10
+    ret i32 %rem
+}
+
+func put(ptr<i8> %buckets, i32 %key, i32 %val) -> unit {
+entry:
+    %idx = call i32 hash(%key)
+    %offset = mul i32 %idx, 8
+    %bucket_ptr = getelementptr i8 %buckets, %offset
+
+    %head = load i64, ptr<i64> %bucket_ptr
+    %new_node = call ptr<i8> create_node(%key, %val)
+
+    %next_field = getelementptr i8 %new_node, 8
+    store i64 %head, ptr<i64> %next_field
+
+    store i64 %new_node, ptr<i64> %bucket_ptr
+    ret unit 0
+}
+
+func get(ptr<i8> %buckets, i32 %key) -> i32 {
+entry:
+    %idx = call i32 hash(%key)
+    %offset = mul i32 %idx, 8
+    %bucket_ptr = getelementptr i8 %buckets, %offset
+
+    %curr_ptr = alloc_stack i64
+    %head = load i64, ptr<i64> %bucket_ptr
+    store i64 %head, ptr<i64> %curr_ptr
+    br loop_cond
+
+loop_cond:
+    %curr = load i64, ptr<i64> %curr_ptr
+    %is_null = eq i64 %curr, 0
+    br_cond %is_null, not_found, check_key
+
+check_key:
+    %curr_key = load i32, ptr<i8> %curr
+    %eq = eq i32 %curr_key, %key
+    br_cond %eq, found, next_iter
+
+found:
+    %val_ptr = getelementptr i8 %curr, 4
+    %val = load i32, ptr<i32> %val_ptr
+    ret i32 %val
+
+next_iter:
+    %next_field = getelementptr i8 %curr, 8
+    %next_node = load i64, ptr<i64> %next_field
+    store i64 %next_node, ptr<i64> %curr_ptr
+    br loop_cond
+
+not_found:
+    ret i32 -1
+}
+
+func main() -> i32 {
+entry:
+    %buckets = call ptr<i8> kir_malloc(80)
+
+    %i_ptr = alloc_stack i32
+    store i32 0, ptr<i32> %i_ptr
+    br init_loop
+
+init_loop:
+    %i = load i32, ptr<i32> %i_ptr
+    %lt = lt i32 %i, 10
+    br_cond %lt, init_body, start_test
+
+init_body:
+    %offset = mul i32 %i, 8
+    %ptr = getelementptr i8 %buckets, %offset
+    store i64 0, ptr<i64> %ptr
+
+    %next_i = add i32 %i, 1
+    store i32 %next_i, ptr<i32> %i_ptr
+    br init_loop
+
+start_test:
+    call unit put(%buckets, 1, 100)
+    call unit put(%buckets, 11, 200)
+    call unit put(%buckets, 21, 300)
+    call unit put(%buckets, 2, 400)
+
+    %v1 = call i32 get(%buckets, 1)
+    call unit print_int(%v1)
+
+    %v2 = call i32 get(%buckets, 11)
+    call unit print_int(%v2)
+
+    %v3 = call i32 get(%buckets, 21)
+    call unit print_int(%v3)
+
+    %v4 = call i32 get(%buckets, 2)
+    call unit print_int(%v4)
+
+    %v5 = call i32 get(%buckets, 3)
+    call unit print_int(%v5)
+
+    ret i32 0
+}

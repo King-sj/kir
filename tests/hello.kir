@@ -1,0 +1,10 @@
+global @msg = "Agicy, World!\n\00"
+
+decl print(ptr<i8> %s) -> unit
+
+func main() -> i32 {
+entry:
+    %msg_ptr = get_element_ptr array [15 x i8] @msg, 0, 0
+    call unit @print(%msg_ptr)
+    ret i32 0
+}

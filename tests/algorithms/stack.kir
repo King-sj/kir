@@ -1,0 +1,64 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl kir_free(ptr<i8> %ptr) -> unit
+decl print_int(i32 %x) -> unit
+
+func create_node(i32 %val) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(16)
+    store i32 %val, ptr<i8> %node
+    %next_ptr = getelementptr i64 %node, 1
+    store i64 0, ptr<i64> %next_ptr
+    ret ptr<i8> %node
+}
+
+func push(ptr<i8> %stack_top_ptr, i32 %val) -> unit {
+entry:
+    %new_node = call ptr<i8> create_node(%val)
+    %current_top = load i64, ptr<i64> %stack_top_ptr
+
+    %next_ptr = getelementptr i64 %new_node, 1
+    store i64 %current_top, ptr<i64> %next_ptr
+
+    store i64 %new_node, ptr<i64> %stack_top_ptr
+    ret unit 0
+}
+
+func pop(ptr<i8> %stack_top_ptr) -> i32 {
+entry:
+    %current_top = load i64, ptr<i64> %stack_top_ptr
+    %is_null = eq i64 %current_top, 0
+    br_cond %is_null, empty, do_pop
+
+empty:
+    ret i32 -1
+
+do_pop:
+    %val = load i32, ptr<i8> %current_top
+    %next_ptr = getelementptr i64 %current_top, 1
+    %next_node = load i64, ptr<i64> %next_ptr
+    store i64 %next_node, ptr<i64> %stack_top_ptr
+
+    call unit kir_free(%current_top)
+    ret i32 %val
+}
+
+func main() -> i32 {
+entry:
+    %stack_head = alloc_stack i64
+    store i64 0, ptr<i64> %stack_head
+
+    call unit push(%stack_head, 10)
+    call unit push(%stack_head, 20)
+    call unit push(%stack_head, 30)
+
+    %v1 = call i32 pop(%stack_head)
+    call unit print_int(%v1)
+
+    %v2 = call i32 pop(%stack_head)
+    call unit print_int(%v2)
+
+    %v3 = call i32 pop(%stack_head)
+    call unit print_int(%v3)
+
+    ret i32 0
+}

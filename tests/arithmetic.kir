@@ -1,0 +1,14 @@
+decl print_int(i32 %x) -> unit
+
+func my_add(i32 %a, i32 %b) -> i32 {
+entry:
+    %res = add i32 %a, %b
+    ret i32 %res
+}
+
+func main() -> i32 {
+entry:
+    %sum = call i32 my_add(10, 20)
+    call unit print_int(%sum)
+    ret i32 0
+}

@@ -1,0 +1,80 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func binary_search(ptr<i8> %arr, i32 %size, i32 %target) -> i32 {
+entry:
+    %low = alloc_stack i32
+    store i32 0, ptr<i32> %low
+    %high = alloc_stack i32
+    %size_minus_1 = sub i32 %size, 1
+    store i32 %size_minus_1, ptr<i32> %high
+    br loop_cond
+
+loop_cond:
+    %l = load i32, ptr<i32> %low
+    %h = load i32, ptr<i32> %high
+    %le = le i32 %l, %h
+    br_cond %le, loop_body, not_found
+
+loop_body:
+    %l_val = load i32, ptr<i32> %low
+    %h_val = load i32, ptr<i32> %high
+    %sum = add i32 %l_val, %h_val
+    %mid = div i32 %sum, 2
+
+    %mid_offset = mul i32 %mid, 4
+    %mid_ptr = getelementptr i8 %arr, %mid_offset
+    %mid_val = load i32, ptr<i32> %mid_ptr
+
+    %eq = eq i32 %mid_val, %target
+    br_cond %eq, found, check_lt
+
+found:
+    ret i32 %mid
+
+check_lt:
+    %lt = lt i32 %mid_val, %target
+    br_cond %lt, go_right, go_left
+
+go_right:
+    %mid_plus_1 = add i32 %mid, 1
+    store i32 %mid_plus_1, ptr<i32> %low
+    br loop_cond
+
+go_left:
+    %mid_minus_1 = sub i32 %mid, 1
+    store i32 %mid_minus_1, ptr<i32> %high
+    br loop_cond
+
+not_found:
+    ret i32 -1
+}
+
+func main() -> i32 {
+entry:
+    %arr = call ptr<i8> kir_malloc(40)
+
+    store i32 10, ptr<i32> %arr
+    %p1 = getelementptr i8 %arr, 4
+    store i32 20, ptr<i32> %p1
+    %p2 = getelementptr i8 %arr, 8
+    store i32 30, ptr<i32> %p2
+    %p3 = getelementptr i8 %arr, 12
+    store i32 40, ptr<i32> %p3
+    %p4 = getelementptr i8 %arr, 16
+    store i32 50, ptr<i32> %p4
+
+    %idx1 = call i32 binary_search(%arr, 5, 30)
+    call unit print_int(%idx1)
+
+    %idx2 = call i32 binary_search(%arr, 5, 10)
+    call unit print_int(%idx2)
+
+    %idx3 = call i32 binary_search(%arr, 5, 50)
+    call unit print_int(%idx3)
+
+    %idx4 = call i32 binary_search(%arr, 5, 99)
+    call unit print_int(%idx4)
+
+    ret i32 0
+}

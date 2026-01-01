@@ -1,0 +1,15 @@
+decl print_int(i32 %x) -> unit
+
+func main() -> i32 {
+entry:
+    %cond = eq i32 10, 10
+    br_cond %cond, then, else
+
+then:
+    call unit print_int(1)
+    ret i32 0
+
+else:
+    call unit print_int(0)
+    ret i32 0
+}

@@ -1,0 +1,94 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func bubblesort(ptr<i8> %arr, i32 %size) -> unit {
+entry:
+    %i_ptr = alloc_stack i32
+    store i32 0, ptr<i32> %i_ptr
+    br outer_loop
+
+outer_loop:
+    %i = load i32, ptr<i32> %i_ptr
+    %lt = lt i32 %i, %size
+    br_cond %lt, inner_loop_init, end
+
+inner_loop_init:
+    %j_ptr = alloc_stack i32
+    store i32 0, ptr<i32> %j_ptr
+
+    %size_minus_i = sub i32 %size, %i
+    %limit = sub i32 %size_minus_i, 1
+    br inner_loop
+
+inner_loop:
+    %j = load i32, ptr<i32> %j_ptr
+    %j_lt = lt i32 %j, %limit
+    br_cond %j_lt, check_swap, outer_next
+
+check_swap:
+    %offset_j = mul i32 %j, 4
+    %ptr_j = getelementptr i8 %arr, %offset_j
+    %val_j = load i32, ptr<i32> %ptr_j
+
+    %j_plus_1 = add i32 %j, 1
+    %offset_j1 = mul i32 %j_plus_1, 4
+    %ptr_j1 = getelementptr i8 %arr, %offset_j1
+    %val_j1 = load i32, ptr<i32> %ptr_j1
+
+    %gt = gt i32 %val_j, %val_j1
+    br_cond %gt, do_swap, inner_next
+
+do_swap:
+    store i32 %val_j1, ptr<i32> %ptr_j
+    store i32 %val_j, ptr<i32> %ptr_j1
+    br inner_next
+
+inner_next:
+    %j_curr = load i32, ptr<i32> %j_ptr
+    %j_next = add i32 %j_curr, 1
+    store i32 %j_next, ptr<i32> %j_ptr
+    br inner_loop
+
+outer_next:
+    %i_curr = load i32, ptr<i32> %i_ptr
+    %i_next = add i32 %i_curr, 1
+    store i32 %i_next, ptr<i32> %i_ptr
+    br outer_loop
+
+end:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %arr = call ptr<i8> kir_malloc(20)
+
+    store i32 50, ptr<i32> %arr
+    %p1 = getelementptr i8 %arr, 4
+    store i32 30, ptr<i32> %p1
+    %p2 = getelementptr i8 %arr, 8
+    store i32 20, ptr<i32> %p2
+    %p3 = getelementptr i8 %arr, 12
+    store i32 40, ptr<i32> %p3
+    %p4 = getelementptr i8 %arr, 16
+    store i32 10, ptr<i32> %p4
+
+    call unit bubblesort(%arr, 5)
+
+    %v0 = load i32, ptr<i32> %arr
+    call unit print_int(%v0)
+
+    %v1 = load i32, ptr<i32> %p1
+    call unit print_int(%v1)
+
+    %v2 = load i32, ptr<i32> %p2
+    call unit print_int(%v2)
+
+    %v3 = load i32, ptr<i32> %p3
+    call unit print_int(%v3)
+
+    %v4 = load i32, ptr<i32> %p4
+    call unit print_int(%v4)
+
+    ret i32 0
+}

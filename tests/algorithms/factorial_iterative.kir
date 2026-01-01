@@ -1,0 +1,36 @@
+decl print_int(i32 %x) -> unit
+
+func factorial(i32 %n) -> i32 {
+entry:
+    %res_ptr = alloc_stack i32
+    store i32 1, ptr<i32> %res_ptr
+    %i_ptr = alloc_stack i32
+    store i32 1, ptr<i32> %i_ptr
+    br loop_cond
+
+loop_cond:
+    %i = load i32, ptr<i32> %i_ptr
+    %cond = le i32 %i, %n
+    br_cond %cond, loop_body, loop_end
+
+loop_body:
+    %curr_res = load i32, ptr<i32> %res_ptr
+    %curr_i = load i32, ptr<i32> %i_ptr
+    %new_res = mul i32 %curr_res, %curr_i
+    store i32 %new_res, ptr<i32> %res_ptr
+
+    %next_i = add i32 %curr_i, 1
+    store i32 %next_i, ptr<i32> %i_ptr
+    br loop_cond
+
+loop_end:
+    %final_res = load i32, ptr<i32> %res_ptr
+    ret i32 %final_res
+}
+
+func main() -> i32 {
+entry:
+    %res = call i32 factorial(5)
+    call unit print_int(%res)
+    ret i32 0
+}

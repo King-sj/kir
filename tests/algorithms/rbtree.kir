@@ -1,0 +1,399 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl print_int(i32 %x) -> unit
+
+func init_tree(ptr<i8> %tree) -> unit {
+entry:
+    %nil = call ptr<i8> kir_malloc(32)
+    %nil_color = getelementptr i8 %nil, 4
+    store i32 0, ptr<i8> %nil_color
+
+    %nil_ptr = getelementptr i8 %tree, 8
+    store ptr<i8> %nil, ptr<i8> %nil_ptr
+
+    store ptr<i8> %nil, ptr<i8> %tree
+    ret unit 0
+}
+
+func create_node(i32 %key, ptr<i8> %nil) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(32)
+    store i32 %key, ptr<i8> %node
+
+    %color = getelementptr i8 %node, 4
+    store i32 1, ptr<i8> %color
+
+    %left = getelementptr i8 %node, 8
+    store ptr<i8> %nil, ptr<i8> %left
+
+    %right = getelementptr i8 %node, 16
+    store ptr<i8> %nil, ptr<i8> %right
+
+    %parent = getelementptr i8 %node, 24
+    store ptr<i8> %nil, ptr<i8> %parent
+
+    ret ptr<i8> %node
+}
+
+func left_rotate(ptr<i8> %tree, ptr<i8> %x) -> unit {
+entry:
+    %nil_ptr = getelementptr i8 %tree, 8
+    %nil = load ptr<i8>, ptr<i8> %nil_ptr
+
+    %x_right_ptr = getelementptr i8 %x, 16
+    %y = load ptr<i8>, ptr<i8> %x_right_ptr
+
+    %y_left_ptr = getelementptr i8 %y, 8
+    %y_left = load ptr<i8>, ptr<i8> %y_left_ptr
+
+    store ptr<i8> %y_left, ptr<i8> %x_right_ptr
+
+    %cond = ne ptr<i8> %y_left, %nil
+    br_cond %cond, update_y_left_parent, skip_y_left_parent
+
+update_y_left_parent:
+    %y_left_parent_ptr = getelementptr i8 %y_left, 24
+    store ptr<i8> %x, ptr<i8> %y_left_parent_ptr
+    br skip_y_left_parent
+
+skip_y_left_parent:
+    %x_parent_ptr = getelementptr i8 %x, 24
+    %x_parent = load ptr<i8>, ptr<i8> %x_parent_ptr
+
+    %y_parent_ptr = getelementptr i8 %y, 24
+    store ptr<i8> %x_parent, ptr<i8> %y_parent_ptr
+
+    %cond2 = eq ptr<i8> %x_parent, %nil
+    br_cond %cond2, update_root, check_parent_left
+
+update_root:
+    store ptr<i8> %y, ptr<i8> %tree
+    br finish
+
+check_parent_left:
+    %parent_left_ptr = getelementptr i8 %x_parent, 8
+    %parent_left = load ptr<i8>, ptr<i8> %parent_left_ptr
+    %cond3 = eq ptr<i8> %x, %parent_left
+    br_cond %cond3, set_parent_left, set_parent_right
+
+set_parent_left:
+    store ptr<i8> %y, ptr<i8> %parent_left_ptr
+    br finish
+
+set_parent_right:
+    %parent_right_ptr = getelementptr i8 %x_parent, 16
+    store ptr<i8> %y, ptr<i8> %parent_right_ptr
+    br finish
+
+finish:
+    %y_left_ptr2 = getelementptr i8 %y, 8
+    store ptr<i8> %x, ptr<i8> %y_left_ptr2
+
+    store ptr<i8> %y, ptr<i8> %x_parent_ptr
+    ret unit 0
+}
+
+func right_rotate(ptr<i8> %tree, ptr<i8> %y) -> unit {
+entry:
+    %nil_ptr = getelementptr i8 %tree, 8
+    %nil = load ptr<i8>, ptr<i8> %nil_ptr
+
+    %y_left_ptr = getelementptr i8 %y, 8
+    %x = load ptr<i8>, ptr<i8> %y_left_ptr
+
+    %x_right_ptr = getelementptr i8 %x, 16
+    %x_right = load ptr<i8>, ptr<i8> %x_right_ptr
+
+    store ptr<i8> %x_right, ptr<i8> %y_left_ptr
+
+    %cond = ne ptr<i8> %x_right, %nil
+    br_cond %cond, update_x_right_parent, skip_x_right_parent
+
+update_x_right_parent:
+    %x_right_parent_ptr = getelementptr i8 %x_right, 24
+    store ptr<i8> %y, ptr<i8> %x_right_parent_ptr
+    br skip_x_right_parent
+
+skip_x_right_parent:
+    %y_parent_ptr = getelementptr i8 %y, 24
+    %y_parent = load ptr<i8>, ptr<i8> %y_parent_ptr
+
+    %x_parent_ptr = getelementptr i8 %x, 24
+    store ptr<i8> %y_parent, ptr<i8> %x_parent_ptr
+
+    %cond2 = eq ptr<i8> %y_parent, %nil
+    br_cond %cond2, update_root, check_parent_right
+
+update_root:
+    store ptr<i8> %x, ptr<i8> %tree
+    br finish
+
+check_parent_right:
+    %parent_right_ptr = getelementptr i8 %y_parent, 16
+    %parent_right = load ptr<i8>, ptr<i8> %parent_right_ptr
+    %cond3 = eq ptr<i8> %y, %parent_right
+    br_cond %cond3, set_parent_right, set_parent_left
+
+set_parent_right:
+    store ptr<i8> %x, ptr<i8> %parent_right_ptr
+    br finish
+
+set_parent_left:
+    %parent_left_ptr = getelementptr i8 %y_parent, 8
+    store ptr<i8> %x, ptr<i8> %parent_left_ptr
+    br finish
+
+finish:
+    %x_right_ptr2 = getelementptr i8 %x, 16
+    store ptr<i8> %y, ptr<i8> %x_right_ptr2
+
+    store ptr<i8> %x, ptr<i8> %y_parent_ptr
+    ret unit 0
+}
+
+func insert_fixup(ptr<i8> %tree, ptr<i8> %z_init) -> unit {
+entry:
+    %z_addr = alloc_stack ptr<i8>
+    store ptr<i8> %z_init, ptr<i8> %z_addr
+
+    %nil_ptr = getelementptr i8 %tree, 8
+    %nil = load ptr<i8>, ptr<i8> %nil_ptr
+
+    br loop_cond
+
+loop_cond:
+    %z = load ptr<i8>, ptr<i8> %z_addr
+    %parent_ptr = getelementptr i8 %z, 24
+    %parent = load ptr<i8>, ptr<i8> %parent_ptr
+    %parent_color_ptr = getelementptr i8 %parent, 4
+    %parent_color = load i32, ptr<i8> %parent_color_ptr
+
+    %cond = eq i32 %parent_color, 1
+    br_cond %cond, loop_body, loop_end
+
+loop_body:
+    %grand_parent_ptr = getelementptr i8 %parent, 24
+    %grand_parent = load ptr<i8>, ptr<i8> %grand_parent_ptr
+
+    %gp_left_ptr = getelementptr i8 %grand_parent, 8
+    %gp_left = load ptr<i8>, ptr<i8> %gp_left_ptr
+
+    %is_left_child = eq ptr<i8> %parent, %gp_left
+    br_cond %is_left_child, case_left, case_right
+
+case_left:
+    %uncle_ptr = getelementptr i8 %grand_parent, 16
+    %uncle = load ptr<i8>, ptr<i8> %uncle_ptr
+    %uncle_color_ptr = getelementptr i8 %uncle, 4
+    %uncle_color = load i32, ptr<i8> %uncle_color_ptr
+
+    %uncle_is_red = eq i32 %uncle_color, 1
+    br_cond %uncle_is_red, case1_left, case23_left
+
+case1_left:
+    store i32 0, ptr<i8> %parent_color_ptr
+    store i32 0, ptr<i8> %uncle_color_ptr
+    %gp_color_ptr = getelementptr i8 %grand_parent, 4
+    store i32 1, ptr<i8> %gp_color_ptr
+    store ptr<i8> %grand_parent, ptr<i8> %z_addr
+    br loop_cond
+
+case23_left:
+    %parent_right_ptr = getelementptr i8 %parent, 16
+    %parent_right = load ptr<i8>, ptr<i8> %parent_right_ptr
+    %is_right_child = eq ptr<i8> %z, %parent_right
+    br_cond %is_right_child, case2_left, case3_left
+
+case2_left:
+    store ptr<i8> %parent, ptr<i8> %z_addr
+    %z_new = load ptr<i8>, ptr<i8> %z_addr
+    call unit left_rotate(%tree, %z_new)
+
+    %parent_ptr2 = getelementptr i8 %z_new, 24
+    %parent2 = load ptr<i8>, ptr<i8> %parent_ptr2
+    %grand_parent_ptr2 = getelementptr i8 %parent2, 24
+    %grand_parent2 = load ptr<i8>, ptr<i8> %grand_parent_ptr2
+
+    %parent_color_ptr2 = getelementptr i8 %parent2, 4
+    store i32 0, ptr<i8> %parent_color_ptr2
+    %gp_color_ptr2 = getelementptr i8 %grand_parent2, 4
+    store i32 1, ptr<i8> %gp_color_ptr2
+    call unit right_rotate(%tree, %grand_parent2)
+    br loop_cond
+
+case3_left:
+    %parent_color_ptr3 = getelementptr i8 %parent, 4
+    store i32 0, ptr<i8> %parent_color_ptr3
+    %gp_color_ptr3 = getelementptr i8 %grand_parent, 4
+    store i32 1, ptr<i8> %gp_color_ptr3
+    call unit right_rotate(%tree, %grand_parent)
+    br loop_cond
+
+case_right:
+    %uncle_ptr = getelementptr i8 %grand_parent, 8
+    %uncle = load ptr<i8>, ptr<i8> %uncle_ptr
+    %uncle_color_ptr = getelementptr i8 %uncle, 4
+    %uncle_color = load i32, ptr<i8> %uncle_color_ptr
+
+    %uncle_is_red = eq i32 %uncle_color, 1
+    br_cond %uncle_is_red, case1_right, case23_right
+
+case1_right:
+    store i32 0, ptr<i8> %parent_color_ptr
+    store i32 0, ptr<i8> %uncle_color_ptr
+    %gp_color_ptr = getelementptr i8 %grand_parent, 4
+    store i32 1, ptr<i8> %gp_color_ptr
+    store ptr<i8> %grand_parent, ptr<i8> %z_addr
+    br loop_cond
+
+case23_right:
+    %parent_left_ptr = getelementptr i8 %parent, 8
+    %parent_left = load ptr<i8>, ptr<i8> %parent_left_ptr
+    %is_left_child = eq ptr<i8> %z, %parent_left
+    br_cond %is_left_child, case2_right, case3_right
+
+case2_right:
+    store ptr<i8> %parent, ptr<i8> %z_addr
+    %z_new = load ptr<i8>, ptr<i8> %z_addr
+    call unit right_rotate(%tree, %z_new)
+
+    %parent_ptr2 = getelementptr i8 %z_new, 24
+    %parent2 = load ptr<i8>, ptr<i8> %parent_ptr2
+    %grand_parent_ptr2 = getelementptr i8 %parent2, 24
+    %grand_parent2 = load ptr<i8>, ptr<i8> %grand_parent_ptr2
+
+    %parent_color_ptr2 = getelementptr i8 %parent2, 4
+    store i32 0, ptr<i8> %parent_color_ptr2
+    %gp_color_ptr2 = getelementptr i8 %grand_parent2, 4
+    store i32 1, ptr<i8> %gp_color_ptr2
+    call unit left_rotate(%tree, %grand_parent2)
+    br loop_cond
+
+case3_right:
+    %parent_color_ptr3 = getelementptr i8 %parent, 4
+    store i32 0, ptr<i8> %parent_color_ptr3
+    %gp_color_ptr3 = getelementptr i8 %grand_parent, 4
+    store i32 1, ptr<i8> %gp_color_ptr3
+    call unit left_rotate(%tree, %grand_parent)
+    br loop_cond
+
+loop_end:
+    %root = load ptr<i8>, ptr<i8> %tree
+    %root_color_ptr = getelementptr i8 %root, 4
+    store i32 0, ptr<i8> %root_color_ptr
+    ret unit 0
+}
+
+func insert(ptr<i8> %tree, i32 %key) -> unit {
+entry:
+    %nil_ptr = getelementptr i8 %tree, 8
+    %nil = load ptr<i8>, ptr<i8> %nil_ptr
+
+    %z = call ptr<i8> create_node(%key, %nil)
+
+    %y_addr = alloc_stack ptr<i8>
+    store ptr<i8> %nil, ptr<i8> %y_addr
+
+    %x_addr = alloc_stack ptr<i8>
+    %root = load ptr<i8>, ptr<i8> %tree
+    store ptr<i8> %root, ptr<i8> %x_addr
+
+    br loop_cond
+
+loop_cond:
+    %x = load ptr<i8>, ptr<i8> %x_addr
+    %cond = ne ptr<i8> %x, %nil
+    br_cond %cond, loop_body, loop_end
+
+loop_body:
+    store ptr<i8> %x, ptr<i8> %y_addr
+    %x_key = load i32, ptr<i8> %x
+    %cmp = lt i32 %key, %x_key
+    br_cond %cmp, go_left, go_right
+
+go_left:
+    %x_left_ptr = getelementptr i8 %x, 8
+    %x_left = load ptr<i8>, ptr<i8> %x_left_ptr
+    store ptr<i8> %x_left, ptr<i8> %x_addr
+    br loop_cond
+
+go_right:
+    %x_right_ptr = getelementptr i8 %x, 16
+    %x_right = load ptr<i8>, ptr<i8> %x_right_ptr
+    store ptr<i8> %x_right, ptr<i8> %x_addr
+    br loop_cond
+
+loop_end:
+    %y = load ptr<i8>, ptr<i8> %y_addr
+    %z_parent_ptr = getelementptr i8 %z, 24
+    store ptr<i8> %y, ptr<i8> %z_parent_ptr
+
+    %y_is_nil = eq ptr<i8> %y, %nil
+    br_cond %y_is_nil, set_root, set_child
+
+set_root:
+    store ptr<i8> %z, ptr<i8> %tree
+    br fixup
+
+set_child:
+    %y_key = load i32, ptr<i8> %y
+    %cmp2 = lt i32 %key, %y_key
+    br_cond %cmp2, set_left, set_right
+
+set_left:
+    %y_left_ptr = getelementptr i8 %y, 8
+    store ptr<i8> %z, ptr<i8> %y_left_ptr
+    br fixup
+
+set_right:
+    %y_right_ptr = getelementptr i8 %y, 16
+    store ptr<i8> %z, ptr<i8> %y_right_ptr
+    br fixup
+
+fixup:
+    call unit insert_fixup(%tree, %z)
+    ret unit 0
+}
+
+func inorder(ptr<i8> %u, ptr<i8> %nil) -> unit {
+entry:
+    %cond = ne ptr<i8> %u, %nil
+    br_cond %cond, body, end
+
+body:
+    %left_ptr = getelementptr i8 %u, 8
+    %left = load ptr<i8>, ptr<i8> %left_ptr
+    call unit inorder(%left, %nil)
+
+    %key = load i32, ptr<i8> %u
+    call unit print_int(%key)
+
+    %right_ptr = getelementptr i8 %u, 16
+    %right = load ptr<i8>, ptr<i8> %right_ptr
+    call unit inorder(%right, %nil)
+    br end
+
+end:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %tree = call ptr<i8> kir_malloc(16)
+    call unit init_tree(%tree)
+
+    call unit insert(%tree, 10)
+    call unit insert(%tree, 20)
+    call unit insert(%tree, 30)
+    call unit insert(%tree, 15)
+    call unit insert(%tree, 25)
+    call unit insert(%tree, 5)
+    call unit insert(%tree, 1)
+
+    %root = load ptr<i8>, ptr<i8> %tree
+    %nil_ptr = getelementptr i8 %tree, 8
+    %nil = load ptr<i8>, ptr<i8> %nil_ptr
+
+    call unit inorder(%root, %nil)
+
+    ret i32 0
+}

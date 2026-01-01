@@ -1,0 +1,71 @@
+decl kir_malloc(i64 %size) -> ptr<i8>
+decl kir_free(ptr<i8> %ptr) -> unit
+decl print_int(i32 %x) -> unit
+
+func create_node(i32 %val) -> ptr<i8> {
+entry:
+    %node = call ptr<i8> kir_malloc(16)
+    store i32 %val, ptr<i8> %node
+    %next_ptr = getelementptr i64 %node, 1
+    store i64 0, ptr<i64> %next_ptr
+    ret ptr<i8> %node
+}
+
+func append(ptr<i8> %head, i32 %val) -> unit {
+entry:
+    %curr_ptr_addr = alloc_stack i64
+    store i64 %head, ptr<i64> %curr_ptr_addr
+    br loop_cond
+
+loop_cond:
+    %curr = load i64, ptr<i64> %curr_ptr_addr
+    %next_field_addr = getelementptr i64 %curr, 1
+    %next_val = load i64, ptr<i64> %next_field_addr
+    %is_null = eq i64 %next_val, 0
+    br_cond %is_null, found_end, next_iter
+
+next_iter:
+    store i64 %next_val, ptr<i64> %curr_ptr_addr
+    br loop_cond
+
+found_end:
+    %new_node = call ptr<i8> create_node(%val)
+    %tail = load i64, ptr<i64> %curr_ptr_addr
+    %tail_next_addr = getelementptr i64 %tail, 1
+    store i64 %new_node, ptr<i64> %tail_next_addr
+    ret unit 0
+}
+
+func print_list(ptr<i8> %head) -> unit {
+entry:
+    %curr_ptr_addr = alloc_stack i64
+    store i64 %head, ptr<i64> %curr_ptr_addr
+    br loop_cond
+
+loop_cond:
+    %curr = load i64, ptr<i64> %curr_ptr_addr
+    %is_null = eq i64 %curr, 0
+    br_cond %is_null, end, loop_body
+
+loop_body:
+    %val = load i32, ptr<i8> %curr
+    call unit print_int(%val)
+
+    %next_field_addr = getelementptr i64 %curr, 1
+    %next_val = load i64, ptr<i64> %next_field_addr
+    store i64 %next_val, ptr<i64> %curr_ptr_addr
+    br loop_cond
+
+end:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %head = call ptr<i8> create_node(10)
+    call unit append(%head, 20)
+    call unit append(%head, 30)
+    call unit append(%head, 40)
+    call unit print_list(%head)
+    ret i32 0
+}
