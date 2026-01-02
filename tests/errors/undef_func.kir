@@ -1,0 +1,7 @@
+decl foo() -> unit
+
+func main() -> unit {
+entry:
+    call unit @foo()
+    ret unit 0
+}

@@ -3,6 +3,8 @@ mod lexer;
 mod ast;
 mod parser;
 mod codegen;
+mod sema;
+mod plugin;
 
 use std::fs::File;
 use std::io::Read;
@@ -15,11 +17,42 @@ use crate::ast::TopLevel;
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("Usage: kir <file.kir>");
+        eprintln!("Usage: kir <file.kir> [--runtime <path>]");
         return;
     }
 
-    let entry_file = args[1].clone();
+    let mut entry_file = String::new();
+    let mut runtime_path = "runtime.c".to_string();
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--runtime" => {
+                if i + 1 < args.len() {
+                    runtime_path = args[i+1].clone();
+                    i += 2;
+                } else {
+                    eprintln!("Missing argument for --runtime");
+                    return;
+                }
+            }
+            s => {
+                if entry_file.is_empty() {
+                    entry_file = s.to_string();
+                    i += 1;
+                } else {
+                    // Ignore extra args for now
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    if entry_file.is_empty() {
+        eprintln!("Usage: kir <file.kir> [--runtime <path>]");
+        return;
+    }
+
     let output_dir = "target/kir_output";
     std::fs::create_dir_all(output_dir).expect("Failed to create output directory");
 
@@ -45,7 +78,7 @@ fn main() {
         let mut parser = parser::Parser::new(lexer);
 
         match parser.parse_program() {
-            Ok(program) => {
+            Ok(mut program) => {
                 // Find imports
                 for decl in &program.decls {
                     if let TopLevel::Import(path, _) = decl {
@@ -53,11 +86,28 @@ fn main() {
                     }
                 }
 
-                let mut codegen = codegen::macos_aarch64::CodeGen::new();
-                let asm = codegen.generate(&program);
+                // Semantic Analysis
+                let mut sema = sema::SemanticAnalyzer::new();
+                if let Err(e) = sema.analyze(&program) {
+                    eprintln!("Semantic Error in {}: {}", filename, e);
+                    std::process::exit(1);
+                }
+
+                // Plugins
+                let mut pm = plugin::PluginManager::new();
+                pm.add_plugin(Box::new(plugin::DeadCodeElimination));
+                pm.add_plugin(Box::new(plugin::SafetyChecker));
+                if let Err(e) = pm.run_all(&mut program) {
+                    eprintln!("Plugin Error in {}: {}", filename, e);
+                    std::process::exit(1);
+                }
 
                 let path = Path::new(&filename);
                 let stem = path.file_stem().unwrap().to_str().unwrap();
+
+                let mut codegen = codegen::macos_aarch64::CodeGen::new(stem.to_string());
+                let asm = codegen.generate(&program);
+
                 let asm_file = format!("{}/{}.s", output_dir, stem);
 
                 std::fs::write(&asm_file, asm).expect("Unable to write asm file");
@@ -65,25 +115,48 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("Error parsing {}: {}", filename, e);
-                return;
+                std::process::exit(1);
             }
         }
     }
 
-    // Compile runtime
+    // Handle Runtime
     let runtime_obj = format!("{}/runtime.o", output_dir);
-    let status_runtime = Command::new("cc")
-        .arg("-c")
-        .arg("runtime.c")
-        .arg("-o")
-        .arg(&runtime_obj)
-        .status()
-        .expect("Failed to compile runtime");
+    let runtime_path_obj = Path::new(&runtime_path);
+    let ext = runtime_path_obj.extension().and_then(|s| s.to_str()).unwrap_or("");
 
-    if !status_runtime.success() {
-        eprintln!("Runtime compilation failed");
-        return;
-    }
+    let runtime_arg_for_link = if ["c", "cpp", "cc", "cxx", "rs"].contains(&ext) {
+        let status = match ext {
+            "c" => Command::new("cc")
+                .arg("-c")
+                .arg(&runtime_path)
+                .arg("-o")
+                .arg(&runtime_obj)
+                .status(),
+            "cpp" | "cc" | "cxx" => Command::new("c++")
+                .arg("-c")
+                .arg(&runtime_path)
+                .arg("-o")
+                .arg(&runtime_obj)
+                .status(),
+            "rs" => Command::new("rustc")
+                .arg("--emit")
+                .arg("obj")
+                .arg("-o")
+                .arg(&runtime_obj)
+                .arg(&runtime_path)
+                .status(),
+            _ => unreachable!(),
+        }.expect("Failed to run runtime compiler");
+
+        if !status.success() {
+            eprintln!("Runtime compilation failed");
+            return;
+        }
+        runtime_obj
+    } else {
+        runtime_path
+    };
 
     // Link all
     let entry_path = Path::new(&entry_file);
@@ -95,14 +168,13 @@ fn main() {
     for asm_file in &asm_files {
         cmd.arg(asm_file);
     }
-    cmd.arg(&runtime_obj);
+    cmd.arg(&runtime_arg_for_link);
 
     let status = cmd.status().expect("Failed to run cc");
-
-    if status.success() {
-        println!("Compiled successfully: {}", output_exe);
-    } else {
-        eprintln!("Compilation failed");
+    if !status.success() {
+        eprintln!("Linking failed");
         std::process::exit(1);
+    } else {
+        println!("Compiled successfully: {}", output_exe);
     }
 }

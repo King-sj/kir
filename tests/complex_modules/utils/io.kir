@@ -1,0 +1,7 @@
+decl print_int(i32 %x) -> unit
+
+pub func print_val(i32 %x) -> unit {
+entry:
+    call unit print_int(%x)
+    ret unit 0
+}

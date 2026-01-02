@@ -1,0 +1,19 @@
+decl print_int(i32 %x) -> unit
+
+func takes_unit(unit %u) -> i32 {
+entry:
+    ret i32 42
+}
+
+func return_unit() -> unit {
+entry:
+    ret unit 0
+}
+
+func main() -> i32 {
+entry:
+    %u = call unit return_unit()
+    %res = call i32 takes_unit(%u)
+    call unit print_int(%res)
+    ret i32 0
+}

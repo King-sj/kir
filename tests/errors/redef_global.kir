@@ -1,0 +1,7 @@
+global g = 0
+global g = 1
+
+func main() -> unit {
+entry:
+    ret unit 0
+}

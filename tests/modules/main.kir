@@ -3,7 +3,7 @@ decl print_int(i32 %x) -> unit
 
 func main() -> i32 {
 entry:
-    %sum = call i32 my_add(10, 20)
+    %sum = call i32 math.my_add(10, 20)
     call unit print_int(%sum)
     ret i32 0
 }

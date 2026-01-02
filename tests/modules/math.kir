@@ -1,4 +1,4 @@
-func my_add(i32 %a, i32 %b) -> i32 {
+pub func my_add(i32 %a, i32 %b) -> i32 {
 entry:
     %res = add i32 %a, %b
     ret i32 %res

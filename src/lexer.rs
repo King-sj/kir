@@ -149,7 +149,7 @@ impl<'a> Lexer<'a> {
                 // Local identifier
                 let mut name = String::new();
                 while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' {
+                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
                         name.push(self.advance().unwrap());
                     } else {
                         break;
@@ -161,7 +161,7 @@ impl<'a> Lexer<'a> {
                 // Global identifier
                 let mut name = String::new();
                 while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' {
+                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
                         name.push(self.advance().unwrap());
                     } else {
                         break;
@@ -206,7 +206,7 @@ impl<'a> Lexer<'a> {
                 let mut ident = String::new();
                 ident.push(c);
                 while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' {
+                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
                         ident.push(self.advance().unwrap());
                     } else {
                         break;
@@ -222,6 +222,7 @@ impl<'a> Lexer<'a> {
                     "struct" => TokenType::Struct,
                     "import" => TokenType::Import,
                     "as" => TokenType::As,
+                    "pub" => TokenType::Pub,
                     "add" => TokenType::Add,
                     "sub" => TokenType::Sub,
                     "mul" => TokenType::Mul,

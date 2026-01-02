@@ -36,12 +36,20 @@ impl<'a> Parser<'a> {
 
     fn parse_top_level(&mut self) -> Result<TopLevel, String> {
         match &self.current_token.kind {
-            TokenType::Func => self.parse_function(false),
+            TokenType::Pub => {
+                self.eat(TokenType::Pub)?;
+                match &self.current_token.kind {
+                    TokenType::Func => self.parse_function(false, true),
+                    TokenType::Global => self.parse_global(true),
+                    _ => Err("Expected func or global after pub".to_string()),
+                }
+            }
+            TokenType::Func => self.parse_function(false, false),
             TokenType::Decl => {
                 self.eat(TokenType::Decl)?;
-                self.parse_function(true)
+                self.parse_function(true, false) // decls are implicitly external/public but we handle them separately
             }
-            TokenType::Global => self.parse_global(),
+            TokenType::Global => self.parse_global(false),
             TokenType::Type => self.parse_struct(),
             TokenType::Import => self.parse_import(),
             _ => Err(format!("Unexpected token at top level: {:?}", self.current_token)),
@@ -90,7 +98,7 @@ impl<'a> Parser<'a> {
         Ok(TopLevel::Struct(StructDef { name, fields }))
     }
 
-    fn parse_global(&mut self) -> Result<TopLevel, String> {
+    fn parse_global(&mut self, is_pub: bool) -> Result<TopLevel, String> {
         self.eat(TokenType::Global)?;
         let name = match &self.current_token.kind {
             TokenType::Identifier(s) => s.clone(),
@@ -99,10 +107,10 @@ impl<'a> Parser<'a> {
         self.eat(TokenType::Identifier("".to_string()))?;
         self.eat(TokenType::Equal)?;
         let value = self.parse_const_value()?;
-        Ok(TopLevel::Global(Global { name, ty: None, value }))
+        Ok(TopLevel::Global(Global { name, ty: None, value, is_pub }))
     }
 
-    fn parse_function(&mut self, is_decl: bool) -> Result<TopLevel, String> {
+    fn parse_function(&mut self, is_decl: bool, is_pub: bool) -> Result<TopLevel, String> {
         if !is_decl {
             self.eat(TokenType::Func)?;
         }
@@ -161,6 +169,7 @@ impl<'a> Parser<'a> {
                 ret_type,
                 blocks: Vec::new(),
                 is_decl: true,
+                is_pub: true, // Decls are always public/external
             }))
         } else {
             self.eat(TokenType::LBrace)?;
@@ -176,6 +185,7 @@ impl<'a> Parser<'a> {
                 ret_type,
                 blocks,
                 is_decl: false,
+                is_pub,
             }))
         }
     }
@@ -258,7 +268,7 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Check for Store, CallVoid, Free
+        // Check for Store, Call, Free
         match self.current_token.kind {
             TokenType::Store => {
                 self.eat(TokenType::Store)?;
@@ -269,17 +279,9 @@ impl<'a> Parser<'a> {
                 let ptr = self.parse_operand()?;
                 Ok(Instruction::Store(ty1, val, ty2, ptr))
             }
-            TokenType::Call => {
-                // CallVoidInstr ::= "call" "unit" Operand "(" ArgList? ")"
-                // But wait, AssignInstr can also be a call: %x = call ...
-                // If we are here, it's not an assignment.
-                self.eat(TokenType::Call)?;
-                self.eat(TokenType::Unit)?; // Expect unit for void call
-                let func = self.parse_operand()?;
-                self.eat(TokenType::LParen)?;
-                let args = self.parse_arg_list()?;
-                self.eat(TokenType::RParen)?;
-                Ok(Instruction::CallVoid(func, args))
+            TokenType::Call | TokenType::Syscall => {
+                let expr = self.parse_expr()?;
+                Ok(Instruction::Expr(expr))
             }
             _ => Err(format!("Unknown instruction start: {:?}", self.current_token)),
         }
@@ -337,6 +339,10 @@ impl<'a> Parser<'a> {
                 self.eat(TokenType::AllocStack)?;
                 let ty = self.parse_type()?;
                 Ok(Expr::AllocStack(ty))
+            }
+            TokenType::Integer(_) | TokenType::Float(_) | TokenType::StringLiteral(_) | TokenType::Identifier(_) => {
+                let op = self.parse_operand()?;
+                Ok(Expr::Value(op))
             }
             _ => Err(format!("Unknown expression start: {:?}", self.current_token)),
         }
@@ -431,6 +437,18 @@ impl<'a> Parser<'a> {
                 let ty = self.parse_type()?;
                 self.eat(TokenType::RBracket)?;
                 Ok(Type::Array(size, Box::new(ty)))
+            }
+            TokenType::Func => {
+                self.eat(TokenType::Func)?;
+                self.eat(TokenType::Lt)?;
+                let ret = self.parse_type()?;
+                let mut params = Vec::new();
+                while self.check(&TokenType::Comma) {
+                    self.eat(TokenType::Comma)?;
+                    params.push(self.parse_type()?);
+                }
+                self.eat(TokenType::Gt)?;
+                Ok(Type::Func(params, Box::new(ret)))
             }
             _ => Err(format!("Expected type, found {:?}", self.current_token)),
         }

@@ -1,0 +1,9 @@
+import "tests/modules/visibility/lib.kir" as lib
+decl print_int(i32 %x) -> unit
+
+func main() -> i32 {
+entry:
+    %val = call i32 lib.public_func()
+    call unit print_int(%val)
+    ret i32 0
+}

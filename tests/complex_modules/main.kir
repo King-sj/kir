@@ -1,0 +1,10 @@
+import "tests/complex_modules/utils/math.kir" as math
+import "tests/complex_modules/utils/io.kir" as io
+
+func main() -> i32 {
+entry:
+    %a = call i32 math.get_constant()
+    %b = call i32 math.double(%a)
+    call unit io.print_val(%b)
+    ret i32 0
+}

@@ -1,0 +1,10 @@
+func private_func() -> i32 {
+entry:
+    ret i32 100
+}
+
+pub func public_func() -> i32 {
+entry:
+    %val = call i32 private_func()
+    ret i32 %val
+}

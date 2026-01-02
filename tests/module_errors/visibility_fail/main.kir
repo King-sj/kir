@@ -1,0 +1,7 @@
+import "tests/module_errors/visibility_fail/lib.kir" as lib
+
+func main() -> i32 {
+entry:
+    %val = call i32 lib.private_func()
+    ret i32 %val
+}

@@ -1,6 +1,6 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenType {
-    Func, Decl, Global, Type, Struct, Import, As,
+    Func, Decl, Global, Type, Struct, Import, As, Pub,
     Identifier(String),
     Label(String),
     Integer(i64),

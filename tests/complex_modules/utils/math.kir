@@ -1,0 +1,10 @@
+pub func get_constant() -> i32 {
+entry:
+    ret i32 21
+}
+
+pub func double(i32 %x) -> i32 {
+entry:
+    %res = mul i32 %x, 2
+    ret i32 %res
+}

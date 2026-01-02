@@ -1,0 +1,10 @@
+func foo(i32 a) -> unit {
+entry:
+    ret unit 0
+}
+
+func main() -> unit {
+entry:
+    call unit foo()
+    ret unit 0
+}

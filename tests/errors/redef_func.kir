@@ -1,0 +1,9 @@
+func main() -> unit {
+entry:
+    ret unit 0
+}
+
+func main() -> unit {
+entry:
+    ret unit 0
+}

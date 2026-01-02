@@ -1,0 +1,6 @@
+import "tests/module_errors/non_existent.kir" as bad
+
+func main() -> unit {
+entry:
+    ret unit 0
+}

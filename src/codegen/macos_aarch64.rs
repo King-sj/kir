@@ -8,10 +8,12 @@ pub struct CodeGen {
     locals: HashMap<String, isize>, // Map %var to offset from FP (x29)
     current_stack_offset: isize,
     current_func_name: String,
+    module_name: String,
+    decls: HashMap<String, bool>, // name -> is_decl
 }
 
 impl CodeGen {
-    pub fn new() -> Self {
+    pub fn new(module_name: String) -> Self {
         CodeGen {
             output: String::new(),
             string_literals: Vec::new(),
@@ -19,11 +21,78 @@ impl CodeGen {
             locals: HashMap::new(),
             current_stack_offset: -16,
             current_func_name: String::new(),
+            module_name,
+            decls: HashMap::new(),
+        }
+    }
+
+    fn get_symbol_name(&self, name: &str, is_pub: bool, is_decl: bool) -> String {
+        if name == "main" {
+            return "_main".to_string();
+        }
+        if is_decl {
+            // External declarations are assumed to be C symbols or already mangled
+            if name.starts_with("@") {
+                return format!("_{}", &name[1..]);
+            }
+            return format!("_{}", name);
+        }
+
+        // For defined functions
+        let raw_name = if name.starts_with("@") { &name[1..] } else { name };
+
+        if is_pub {
+            // Public symbols are mangled with module name to avoid collision
+            format!("_{}_{}", self.module_name, raw_name)
+        } else {
+            // Private symbols are local, but we still give them a unique name for debugging
+            // We don't export them in .global
+            format!("_{}_{}", self.module_name, raw_name)
+        }
+    }
+
+    fn resolve_asm_name(&self, name: &str) -> String {
+        let raw_name = name.trim_start_matches('@');
+
+        if raw_name == "main" {
+            return "_main".to_string();
+        }
+
+        if raw_name.contains('.') {
+             let parts: Vec<&str> = raw_name.split('.').collect();
+             return format!("_{}_{}", parts[0], parts[1]);
+        }
+
+        let is_decl = self.decls.get(raw_name).cloned().unwrap_or(false);
+        if is_decl {
+            format!("_{}", raw_name)
+        } else if self.decls.contains_key(raw_name) {
+            format!("_{}_{}", self.module_name, raw_name)
+        } else {
+            // If it starts with @, assume external/global
+            if name.starts_with('@') {
+                format!("_{}", raw_name)
+            } else {
+                // Fallback for unknown symbols
+                format!("_{}", raw_name)
+            }
         }
     }
 
     pub fn generate(&mut self, program: &Program) -> String {
-        self.output.push_str(".global _main\n");
+        // Collect decls first
+        for decl in &program.decls {
+            match decl {
+                TopLevel::Function(func) => {
+                    self.decls.insert(func.name.clone(), func.is_decl);
+                }
+                TopLevel::Global(global) => {
+                    self.decls.insert(global.name.clone(), false);
+                }
+                _ => {}
+            }
+        }
+
         self.output.push_str(".align 2\n\n");
 
         // Generate text section
@@ -53,17 +122,26 @@ impl CodeGen {
         self.output.push_str(".data\n");
         self.output.push_str(".align 3\n"); // Align 8 bytes just in case
 
+        let symbol_name = self.get_symbol_name(&global.name, global.is_pub, false);
+
         // If global is a string constant:
         if let ConstValue::String(s) = &global.value {
-            let label = global.name.trim_start_matches('@');
-            self.output.push_str(&format!("\n.global _{}\n", label));
-            self.output.push_str(&format!("_{}:\n", label));
+            if global.is_pub {
+                self.output.push_str(&format!("\n.global {}\n", symbol_name));
+            }
+            self.output.push_str(&format!("{}:\n", symbol_name));
             // .asciz adds null terminator automatically, but our string might have explicit \0
             // If s contains \0, .asciz might stop early or we should use .ascii
             // Let's assume .asciz is fine for C-strings.
             // Escape newlines
             let escaped = s.replace("\n", "\\n").replace("\0", "");
             self.output.push_str(&format!("    .asciz \"{}\"\n", escaped));
+        } else if let ConstValue::Int(i) = &global.value {
+             if global.is_pub {
+                self.output.push_str(&format!("\n.global {}\n", symbol_name));
+            }
+            self.output.push_str(&format!("{}:\n", symbol_name));
+            self.output.push_str(&format!("    .quad {}\n", i));
         }
 
         // Switch back to text section for safety, though gen_function should handle it
@@ -91,9 +169,11 @@ impl CodeGen {
         self.output.push_str(".text\n");
         self.output.push_str(".align 2\n");
 
-        let asm_name = if name == "main" { "_main".to_string() } else { format!("_{}", name) };
+        let asm_name = self.get_symbol_name(name, func.is_pub, false);
 
-        self.output.push_str(&format!("\n.global {}\n", asm_name));
+        if func.is_pub || name == "main" {
+            self.output.push_str(&format!("\n.global {}\n", asm_name));
+        }
         self.output.push_str(&format!("{}:\n", asm_name));
 
         // Prologue
@@ -158,6 +238,13 @@ impl CodeGen {
                     self.output.push_str(&format!("    ldr {}, ={}\n", reg, val));
                 }
             }
+            Operand::Const(ConstValue::String(s)) => {
+                let label = format!("str_{}", self.string_counter);
+                self.string_counter += 1;
+                self.string_literals.push((label.clone(), s.clone()));
+                self.output.push_str(&format!("    adrp {}, {}@PAGE\n", reg, label));
+                self.output.push_str(&format!("    add {}, {}, {}@PAGEOFF\n", reg, reg, label));
+            }
             Operand::Var(name) => {
                 if let Some(offset) = self.locals.get(name) {
                     if *offset >= -256 && *offset <= 255 {
@@ -166,10 +253,10 @@ impl CodeGen {
                         self.output.push_str(&format!("    mov x9, #{}\n", offset));
                         self.output.push_str(&format!("    ldr {}, [x29, x9]\n", reg));
                     }
-                } else if name.starts_with('@') {
-                     let label = name.trim_start_matches('@');
-                     self.output.push_str(&format!("    adrp {}, _{}@PAGE\n", reg, label));
-                     self.output.push_str(&format!("    add {}, {}, _{}@PAGEOFF\n", reg, reg, label));
+                } else {
+                    let asm_name = self.resolve_asm_name(name);
+                    self.output.push_str(&format!("    adrp {}, {}@PAGE\n", reg, asm_name));
+                    self.output.push_str(&format!("    add {}, {}, {}@PAGEOFF\n", reg, reg, asm_name));
                 }
             }
             _ => {}
@@ -211,139 +298,153 @@ impl CodeGen {
                     _ => self.output.push_str("    str x0, [x1]\n"),
                 }
             }
-            Instruction::CallVoid(func, args) => {
+            Instruction::Expr(expr) => {
+                self.gen_expr(expr, None);
+            }
+            Instruction::Assign(name, expr) => {
+                self.gen_expr(expr, Some(name));
+            }
+            _ => {}
+        }
+    }
+
+    fn gen_expr(&mut self, expr: &Expr, dest: Option<&str>) {
+        match expr {
+            Expr::Binary(op, ty, lhs, rhs) => {
+                self.load_operand(lhs, "x0");
+                self.load_operand(rhs, "x1");
+
+                let is_32 = matches!(ty, Type::I32);
+                let r0 = if is_32 { "w0" } else { "x0" };
+                let r1 = if is_32 { "w1" } else { "x1" };
+
+                match op {
+                    BinaryOp::Add => self.output.push_str(&format!("    add {}, {}, {}\n", r0, r0, r1)),
+                    BinaryOp::Sub => self.output.push_str(&format!("    sub {}, {}, {}\n", r0, r0, r1)),
+                    BinaryOp::Mul => self.output.push_str(&format!("    mul {}, {}, {}\n", r0, r0, r1)),
+                    BinaryOp::Div => self.output.push_str(&format!("    sdiv {}, {}, {}\n", r0, r0, r1)),
+                    BinaryOp::Eq => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, eq\n");
+                    }
+                    BinaryOp::Ne => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, ne\n");
+                    }
+                    BinaryOp::Lt => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, lt\n");
+                    }
+                    BinaryOp::Le => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, le\n");
+                    }
+                    BinaryOp::Gt => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, gt\n");
+                    }
+                    BinaryOp::Ge => {
+                        self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
+                        self.output.push_str("    cset x0, ge\n");
+                    }
+                    _ => {}
+                }
+                if let Some(d) = dest { self.store_result("x0", d); }
+            }
+            Expr::Load(ty, _, ptr) => {
+                self.load_operand(ptr, "x0");
+                match ty {
+                    Type::I8 => self.output.push_str("    ldrb w0, [x0]\n"),
+                    Type::I16 => self.output.push_str("    ldrh w0, [x0]\n"),
+                    Type::I32 => self.output.push_str("    ldr w0, [x0]\n"),
+                    _ => self.output.push_str("    ldr x0, [x0]\n"),
+                }
+                if let Some(d) = dest { self.store_result("x0", d); }
+            }
+            Expr::AllocStack(ty) => {
+                let size = self.get_type_size(ty);
+                let aligned_size = (size + 15) & !15;
+                self.output.push_str(&format!("    sub sp, sp, #{}\n", aligned_size));
+                self.output.push_str("    mov x0, sp\n");
+                if let Some(d) = dest { self.store_result("x0", d); }
+            }
+            Expr::GetElementPtr(ty, ptr, indices) => {
+                self.load_operand(ptr, "x0");
+                let mut element_ty = ty.clone();
+
+                for (i, idx) in indices.iter().enumerate() {
+                    self.load_operand(idx, "w1");
+                    self.output.push_str("    sxtw x1, w1\n");
+                    let step_size = if i == 0 {
+                        self.get_type_size(&element_ty)
+                    } else {
+                        match element_ty {
+                            Type::Array(_, inner) => {
+                                let s = self.get_type_size(&inner);
+                                element_ty = *inner;
+                                s
+                            }
+                            Type::Ptr(inner) => {
+                                let s = self.get_type_size(&inner);
+                                element_ty = *inner;
+                                s
+                            }
+                            _ => 0
+                        }
+                    };
+                    self.output.push_str(&format!("    mov x2, #{}\n", step_size));
+                    self.output.push_str("    mul x1, x1, x2\n");
+                    self.output.push_str("    add x0, x0, x1\n");
+                }
+                if let Some(d) = dest { self.store_result("x0", d); }
+            }
+            Expr::Syscall(id, args) => {
                 for (i, arg) in args.iter().enumerate() {
                     if i < 8 {
                         let reg = format!("x{}", i);
                         self.load_operand(arg, &reg);
                     }
                 }
-
-                if let Operand::Var(name) = func {
-                    let func_name = name.trim_start_matches('@');
-                    self.output.push_str(&format!("    bl _{}\n", func_name));
+                if *id >= 0 && *id <= 65535 {
+                    self.output.push_str(&format!("    mov x16, #{}\n", id));
+                } else {
+                    self.output.push_str(&format!("    ldr x16, ={}\n", id));
                 }
+                self.output.push_str("    svc #0\n");
+                if let Some(d) = dest { self.store_result("x0", d); }
             }
-            Instruction::Assign(name, expr) => {
-                match expr {
-                    Expr::Binary(op, ty, lhs, rhs) => {
-                        self.load_operand(lhs, "x0");
-                        self.load_operand(rhs, "x1");
-
-                        let is_32 = matches!(ty, Type::I32);
-                        let r0 = if is_32 { "w0" } else { "x0" };
-                        let r1 = if is_32 { "w1" } else { "x1" };
-
-                        match op {
-                            BinaryOp::Add => self.output.push_str(&format!("    add {}, {}, {}\n", r0, r0, r1)),
-                            BinaryOp::Sub => self.output.push_str(&format!("    sub {}, {}, {}\n", r0, r0, r1)),
-                            BinaryOp::Mul => self.output.push_str(&format!("    mul {}, {}, {}\n", r0, r0, r1)),
-                            BinaryOp::Div => self.output.push_str(&format!("    sdiv {}, {}, {}\n", r0, r0, r1)),
-                            BinaryOp::Eq => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, eq\n");
-                            }
-                            BinaryOp::Ne => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, ne\n");
-                            }
-                            BinaryOp::Lt => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, lt\n");
-                            }
-                            BinaryOp::Le => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, le\n");
-                            }
-                            BinaryOp::Gt => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, gt\n");
-                            }
-                            BinaryOp::Ge => {
-                                self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
-                                self.output.push_str("    cset x0, ge\n");
-                            }
-                            _ => {}
-                        }
-                        self.store_result("x0", name);
+            Expr::Call(_, func, args) => {
+                    for (i, arg) in args.iter().enumerate() {
+                    if i < 8 {
+                        let reg = format!("x{}", i);
+                        self.load_operand(arg, &reg);
                     }
-                    Expr::Load(ty, _, ptr) => {
-                        self.load_operand(ptr, "x0");
-                        match ty {
-                            Type::I8 => self.output.push_str("    ldrb w0, [x0]\n"),
-                            Type::I16 => self.output.push_str("    ldrh w0, [x0]\n"),
-                            Type::I32 => self.output.push_str("    ldr w0, [x0]\n"),
-                            _ => self.output.push_str("    ldr x0, [x0]\n"),
-                        }
-                        self.store_result("x0", name);
-                    }
-                    Expr::AllocStack(ty) => {
-                        let size = self.get_type_size(ty);
-                        let aligned_size = (size + 15) & !15;
-                        self.output.push_str(&format!("    sub sp, sp, #{}\n", aligned_size));
-                        self.output.push_str("    mov x0, sp\n");
-                        self.store_result("x0", name);
-                    }
-                    Expr::GetElementPtr(ty, ptr, indices) => {
-                        self.load_operand(ptr, "x0");
-                        let mut element_ty = ty.clone();
-
-                        for (i, idx) in indices.iter().enumerate() {
-                            self.load_operand(idx, "w1");
-                            self.output.push_str("    sxtw x1, w1\n");
-                            let step_size = if i == 0 {
-                                self.get_type_size(&element_ty)
-                            } else {
-                                match element_ty {
-                                    Type::Array(_, inner) => {
-                                        let s = self.get_type_size(&inner);
-                                        element_ty = *inner;
-                                        s
-                                    }
-                                    Type::Ptr(inner) => {
-                                        let s = self.get_type_size(&inner);
-                                        element_ty = *inner;
-                                        s
-                                    }
-                                    _ => 0
-                                }
-                            };
-                            self.output.push_str(&format!("    mov x2, #{}\n", step_size));
-                            self.output.push_str("    mul x1, x1, x2\n");
-                            self.output.push_str("    add x0, x0, x1\n");
-                        }
-                        self.store_result("x0", name);
-                    }
-                    Expr::Syscall(id, args) => {
-                        for (i, arg) in args.iter().enumerate() {
-                            if i < 8 {
-                                let reg = format!("x{}", i);
-                                self.load_operand(arg, &reg);
-                            }
-                        }
-                        if *id >= 0 && *id <= 65535 {
-                            self.output.push_str(&format!("    mov x16, #{}\n", id));
-                        } else {
-                            self.output.push_str(&format!("    ldr x16, ={}\n", id));
-                        }
-                        self.output.push_str("    svc #0\n");
-                        self.store_result("x0", name);
-                    }
-                    Expr::Call(_, func, args) => {
-                         for (i, arg) in args.iter().enumerate() {
-                            if i < 8 {
-                                let reg = format!("x{}", i);
-                                self.load_operand(arg, &reg);
-                            }
-                        }
-                        if let Operand::Var(fname) = func {
-                            let func_name = fname.trim_start_matches('@');
-                            self.output.push_str(&format!("    bl _{}\n", func_name));
-                        }
-                        self.store_result("x0", name);
-                    }
-                    _ => {}
                 }
+
+                match func {
+                    Operand::Var(name) => {
+                        if name.starts_with('%') {
+                            // Indirect call
+                            self.load_operand(func, "x8");
+                            self.output.push_str("    blr x8\n");
+                        } else {
+                            // Direct call
+                            let asm_name = self.resolve_asm_name(name);
+                            self.output.push_str(&format!("    bl {}\n", asm_name));
+                        }
+                    }
+                    _ => {
+                        // Indirect via const?
+                        self.load_operand(func, "x8");
+                        self.output.push_str("    blr x8\n");
+                    }
+                }
+
+                if let Some(d) = dest { self.store_result("x0", d); }
+            }
+            Expr::Value(op) => {
+                self.load_operand(op, "x0");
+                if let Some(d) = dest { self.store_result("x0", d); }
             }
             _ => {}
         }

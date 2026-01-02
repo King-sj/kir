@@ -28,16 +28,16 @@ pub enum Operand {
     Const(ConstValue),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Instruction {
     Assign(String, Expr), // %name = Expr
     Store(Type, Operand, Type, Operand), // store ty val, ty ptr
-    CallVoid(Operand, Vec<Operand>), // call unit func(args)
+    Expr(Expr), // Standalone expression (e.g. call unit)
     Free(Type, Operand),
     // Terminators are separate in AST usually, but here we might mix them or have BasicBlock struct
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Expr {
     Binary(BinaryOp, Type, Operand, Operand),
     Unary(UnaryOp, Type, Operand),
@@ -50,16 +50,17 @@ pub enum Expr {
     Syscall(i64, Vec<Operand>),
     Phi(Type, Vec<(Operand, String)>), // val, label
     Select(Type, Operand, Type, Operand, Type, Operand),
+    Value(Operand),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum BinaryOp { Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Lshr, Ashr, Eq, Ne, Lt, Le, Gt, Ge }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum UnaryOp { Not, Neg }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum CastOp { Trunc, Zext, Sext, Fptoui, Fptosi, Uitofp, Sitofp, Fptrunc, Fpext, Bitcast, PtrCast }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Terminator {
     Ret(Type, Operand),
     Br(String),
@@ -67,36 +68,38 @@ pub enum Terminator {
     Switch(Type, Operand, String, Vec<(Type, Operand, String)>), // val, default, cases
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct BasicBlock {
     pub label: String,
     pub instrs: Vec<Instruction>,
     pub terminator: Terminator,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Function {
     pub name: String,
     pub params: Vec<(Type, String)>,
     pub ret_type: Type,
     pub blocks: Vec<BasicBlock>,
     pub is_decl: bool,
+    pub is_pub: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Global {
     pub name: String,
     pub ty: Option<Type>, // Optional explicit type
     pub value: ConstValue,
+    pub is_pub: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StructDef {
     pub name: String,
     pub fields: Vec<Type>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum TopLevel {
     Function(Function),
     Struct(StructDef),

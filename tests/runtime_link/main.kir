@@ -1,0 +1,8 @@
+decl print(ptr<i8> %s) -> unit
+
+func main() -> i32 {
+entry:
+    %msg = "Hello Runtime\n"
+    call unit print(%msg)
+    ret i32 0
+}
