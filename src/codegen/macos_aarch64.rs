@@ -139,23 +139,31 @@ impl CodeGen {
         let symbol_name = self.get_symbol_name(&global.name, global.is_pub, false);
 
         // If global is a string constant:
-        if let ConstValue::String(s) = &global.value {
-            if global.is_pub {
-                self.output.push_str(&format!("\n.global {}\n", symbol_name));
+        match &global.value {
+            ConstValue::String(s) => {
+                if global.is_pub {
+                    self.output.push_str(&format!("\n.global {}\n", symbol_name));
+                }
+                self.output.push_str(&format!("{}:\n", symbol_name));
+                let escaped = s.replace("\n", "\\n").replace("\0", "");
+                self.output.push_str(&format!("    .asciz \"{}\"\n", escaped));
             }
-            self.output.push_str(&format!("{}:\n", symbol_name));
-            // .asciz adds null terminator automatically, but our string might have explicit \0
-            // If s contains \0, .asciz might stop early or we should use .ascii
-            // Let's assume .asciz is fine for C-strings.
-            // Escape newlines
-            let escaped = s.replace("\n", "\\n").replace("\0", "");
-            self.output.push_str(&format!("    .asciz \"{}\"\n", escaped));
-        } else if let ConstValue::Int(i) = &global.value {
-             if global.is_pub {
-                self.output.push_str(&format!("\n.global {}\n", symbol_name));
+            ConstValue::Int(i) => {
+                if global.is_pub {
+                    self.output.push_str(&format!("\n.global {}\n", symbol_name));
+                }
+                self.output.push_str(&format!("{}:\n", symbol_name));
+                self.output.push_str(&format!("    .quad {}\n", i));
             }
-            self.output.push_str(&format!("{}:\n", symbol_name));
-            self.output.push_str(&format!("    .quad {}\n", i));
+            ConstValue::ZeroInit(ty) => {
+                if global.is_pub {
+                    self.output.push_str(&format!("\n.global {}\n", symbol_name));
+                }
+                self.output.push_str(&format!("{}:\n", symbol_name));
+                let size = self.get_type_size(ty);
+                self.output.push_str(&format!("    .space {}\n", size));
+            }
+            _ => {}
         }
 
         // Switch back to text section for safety, though gen_function should handle it

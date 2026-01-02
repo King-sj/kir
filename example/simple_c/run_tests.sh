@@ -1,5 +1,11 @@
 #!/bin/bash
 
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
 # Build simple_c
 cargo build
 
@@ -20,7 +26,7 @@ run_test() {
     echo "Testing $name..."
     ((TOTAL++))
     if $SIMPLE_C "$@" -o "$OUTPUT_DIR/$name"; then
-        echo "  Compilation: OK"
+        echo -e "  Compilation: ${GREEN}OK${NC}"
 
         # Run and capture output
         "$OUTPUT_DIR/$name" > "$OUTPUT_DIR/$name.out"
@@ -28,19 +34,19 @@ run_test() {
         # Compare with .ans
         if [ -f "tests/$name.ans" ]; then
             if diff -u "tests/$name.ans" "$OUTPUT_DIR/$name.out"; then
-                echo "  Output: OK"
+                echo -e "  Output: ${GREEN}OK${NC}"
                 ((PASSED++))
             else
-                echo "  Output: FAILED (Mismatch)"
+                echo -e "  Output: ${RED}FAILED (Mismatch)${NC}"
                 ((FAILED++))
                 return 1
             fi
         else
-            echo "  Output: SKIPPED (No .ans file)"
+            echo -e "  Output: ${YELLOW}SKIPPED (No .ans file)${NC}"
             ((PASSED++))
         fi
     else
-        echo "  Compilation: FAILED"
+        echo -e "  Compilation: ${RED}FAILED${NC}"
         ((FAILED++))
         return 1
     fi
@@ -53,20 +59,20 @@ run_fail_test() {
     echo "Testing (Expect Fail) $name..."
     ((TOTAL++))
     if $SIMPLE_C "$@" -o "$OUTPUT_DIR/$name" 2> "$OUTPUT_DIR/$name.err"; then
-        echo "  Compilation: UNEXPECTED SUCCESS"
+        echo -e "  Compilation: ${RED}UNEXPECTED SUCCESS${NC}"
         ((FAILED++))
         return 1
     else
-        echo "  Compilation: FAILED (Expected)"
+        echo -e "  Compilation: ${GREEN}FAILED (Expected)${NC}"
 
         # Check error message
         if [ -f "tests/$name.err" ]; then
             expected=$(cat "tests/$name.err")
             if grep -Fq "$expected" "$OUTPUT_DIR/$name.err"; then
-                echo "  Error Message: OK"
+                echo -e "  Error Message: ${GREEN}OK${NC}"
                 ((PASSED++))
             else
-                echo "  Error Message: FAILED"
+                echo -e "  Error Message: ${RED}FAILED${NC}"
                 echo "    Expected to find: $expected"
                 echo "    Actual output:"
                 cat "$OUTPUT_DIR/$name.err"
@@ -74,7 +80,7 @@ run_fail_test() {
                 return 1
             fi
         else
-             echo "  Error Message: SKIPPED (No .err file)"
+             echo -e "  Error Message: ${YELLOW}SKIPPED (No .err file)${NC}"
              ((PASSED++))
         fi
     fi

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build Kir
+      run: cargo build --verbose
+
+    - name: Run Kir Unit Tests
+      run: cargo test --verbose
+
+    - name: Build Runtime
+      run: cargo build --release --manifest-path runtime/Cargo.toml
+
+    - name: Build SimpleC
+      run: cargo build --manifest-path example/simple_c/Cargo.toml
+
+    - name: Run SimpleC Tests
+      working-directory: example/simple_c
+      run: ./run_tests.sh

@@ -85,6 +85,7 @@ impl<'a> Lexer<'a> {
         generator.add_token("TY_UNIT", "unit").unwrap();
         generator.add_token("TY_PTR", "ptr").unwrap();
         generator.add_token("TY_ARRAY", "array").unwrap();
+        generator.add_token("KW_ZEROINIT", "zeroinitializer").unwrap();
 
         // Symbols
         generator.add_token("SYM_ARROW", "->").unwrap();
@@ -274,6 +275,7 @@ impl<'a> Lexer<'a> {
                 "TY_UNIT" => TokenType::Unit,
                 "TY_PTR" => TokenType::Ptr,
                 "TY_ARRAY" => TokenType::Array,
+                "KW_ZEROINIT" => TokenType::ZeroInit,
 
                 "SYM_ARROW" => TokenType::Arrow,
                 "SYM_DOTDOTDOT" => TokenType::DotDotDot,

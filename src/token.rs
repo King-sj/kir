@@ -19,6 +19,7 @@ pub enum TokenType {
     I1, I8, I16, I32, I64,
     F32, F64,
     Unit, Ptr, Array,
+    ZeroInit,
 
     // Symbols
     Colon, Comma, Equal, LParen, RParen, LBrace, RBrace, LBracket, RBracket,

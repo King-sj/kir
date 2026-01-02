@@ -21,8 +21,10 @@ pub enum Token {
     RBracket,
     Semi,
     Eq, // ==
+    Ne, // !=
     Lt, // <
     Gt, // >
+    Not, // !
     Comma,
     EOF,
 }
@@ -64,6 +66,15 @@ impl<'a> Lexer<'a> {
                     Token::Eq
                 } else {
                     Token::Assign
+                }
+            }
+            '!' => {
+                self.advance();
+                if self.current_char() == '=' {
+                    self.advance();
+                    Token::Ne
+                } else {
+                    Token::Not
                 }
             }
             '<' => { self.advance(); Token::Lt }

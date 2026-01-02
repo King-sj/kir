@@ -1,5 +1,5 @@
-use crate::parser::{Stmt, Expr, Op, Function, TopLevel};
-use std::collections::HashMap;
+use crate::parser::{Stmt, Expr, Op, UnaryOp, Function, TopLevel};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Type {
@@ -12,6 +12,7 @@ pub struct CodeGen {
     label_count: usize,
     output: String,
     locals: HashMap<String, String>, // name -> ptr_reg
+    globals: HashSet<String>,
 }
 
 impl CodeGen {
@@ -21,6 +22,7 @@ impl CodeGen {
             label_count: 0,
             output: String::new(),
             locals: HashMap::new(),
+            globals: HashSet::new(),
         }
     }
 
@@ -44,17 +46,23 @@ impl CodeGen {
     pub fn generate(&mut self, items: &[TopLevel]) -> String {
         self.emit("decl print_int(i64 %val) -> unit");
 
+        // Collect globals
+        for item in items {
+            match item {
+                TopLevel::Global(name, _) => { self.globals.insert(name.clone()); },
+                TopLevel::GlobalScalar(name, _) => { self.globals.insert(name.clone()); },
+                _ => {}
+            }
+        }
+
         for item in items {
             match item {
                 TopLevel::Function(func) => self.gen_function(func),
                 TopLevel::Global(name, size) => {
-                    self.emit(&format!("global {} = zeroinit array<i64, {}>", name, size));
-                    // We need to register global name so we know it's a pointer.
-                    // But locals map is cleared per function.
-                    // We need a global map or check if variable is not in locals.
+                    self.emit(&format!("global {} = zeroinitializer array[{} x i64]", name, size));
                 }
                 TopLevel::GlobalScalar(name, val) => {
-                    self.emit(&format!("global {} = const i64 {}", name, val));
+                    self.emit(&format!("global {} = {}", name, val));
                 }
             }
         }
@@ -121,7 +129,7 @@ impl CodeGen {
             }
             Stmt::DeclArray(name, size) => {
                 let ptr = self.new_reg();
-                self.emit(&format!("{} = alloc_stack array<i64, {}>", ptr, size));
+                self.emit(&format!("{} = alloc_stack array[{} x i64]", ptr, size));
                 self.locals.insert(name.clone(), ptr.clone());
             }
             Stmt::Expr(expr) => {
@@ -226,11 +234,7 @@ impl CodeGen {
         match ty {
             Type::I1 => val,
             Type::I64 => {
-                let res = if let Some(p) = self.locals.get(name) {
-                    p.clone()
-                } else {
-                    format!("@{}", name)
-                }
+                let res = self.new_reg();
                 self.emit(&format!("{} = ne i64 {}, 0", res, val));
                 res
             }
@@ -241,10 +245,31 @@ impl CodeGen {
         match expr {
             Expr::Number(n) => (format!("{}", n), Type::I64),
             Expr::Var(name) => {
-                let ptr = self.locals.get(name).expect(&format!("Undefined variable {}", name)).clone();
+                let ptr = if let Some(p) = self.locals.get(name) {
+                    p.clone()
+                } else if self.globals.contains(name) {
+                    format!("@{}", name)
+                } else {
+                    panic!("Undefined variable {}", name);
+                };
                 let val = self.new_reg();
                 self.emit(&format!("{} = load i64, ptr<i64> {}", val, ptr));
                 (val, Type::I64)
+            }
+            Expr::Unary(op, expr) => {
+                let (val, ty) = self.gen_expr(expr);
+                let val = self.cast_to_i64(val, ty);
+                let res = self.new_reg();
+                match op {
+                    UnaryOp::Neg => {
+                        self.emit(&format!("{} = sub i64 0, {}", res, val));
+                        (res, Type::I64)
+                    }
+                    UnaryOp::Not => {
+                        self.emit(&format!("{} = eq i64 {}, 0", res, val));
+                        (res, Type::I1)
+                    }
+                }
             }
             Expr::Binary(left, op, right) => {
                 let (l, l_ty) = self.gen_expr(left);
@@ -260,12 +285,13 @@ impl CodeGen {
                     Op::Mul => "mul",
                     Op::Div => "div",
                     Op::Eq => "eq",
+                    Op::Ne => "ne",
                     Op::Lt => "lt",
                     Op::Gt => "gt",
                 };
 
                 match op {
-                    Op::Eq | Op::Lt | Op::Gt => {
+                    Op::Eq | Op::Ne | Op::Lt | Op::Gt => {
                         self.emit(&format!("{} = {} i64 {}, {}", res, op_str, l, r));
                         (res, Type::I1)
                     }
@@ -284,11 +310,7 @@ impl CodeGen {
 
                 let args_str = arg_vals.iter().map(|v| format!("{}", v)).collect::<Vec<_>>().join(", ");
 
-                if name == "print_if let Some(p) = self.locals.get(name) {
-                            p.clone()
-                        } else {
-                            format!("@{}", name)
-                        }
+                if name == "print_int" {
                      self.emit(&format!("call unit print_int({})", args_str));
                      ("0".to_string(), Type::I64)
                 } else {
@@ -302,18 +324,9 @@ impl CodeGen {
                 let val = self.cast_to_i64(val, ty);
 
                 match &**left {
-                    Expr::Var(name) => {
-                        let ptr = self.locals.get(name).expect(&format!("Undefined variable {}", name)).clone();
+                    Expr::Var(_) | Expr::Index(_, _) => {
+                        let (ptr, _) = self.gen_lvalue(left);
                         self.emit(&format!("store i64 {}, ptr<i64> {}", val, ptr));
-                    }
-                    Expr::Index(arr, idx) => {
-                        let (arr_ptr, _) = self.gen_lvalue(arr);
-                        let (idx_val, idx_ty) = self.gen_expr(idx);
-                        let idx_val = self.cast_to_i64(idx_val, idx_ty);
-
-                        let elem_ptr = self.new_reg();
-                        self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
-                        self.emit(&format!("store i64 {}, ptr<i64> {}", val, elem_ptr));
                     }
                     _ => panic!("Invalid assignment target"),
                 }
@@ -325,7 +338,7 @@ impl CodeGen {
                 let idx_val = self.cast_to_i64(idx_val, idx_ty);
 
                 let elem_ptr = self.new_reg();
-                self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
+                self.emit(&format!("{} = getelementptr i64 {}, {}", elem_ptr, arr_ptr, idx_val));
                 let val = self.new_reg();
                 self.emit(&format!("{} = load i64, ptr<i64> {}", val, elem_ptr));
                 (val, Type::I64)
@@ -338,8 +351,10 @@ impl CodeGen {
             Expr::Var(name) => {
                 if let Some(ptr) = self.locals.get(name) {
                     (ptr.clone(), Type::I64)
-                } else {
+                } else if self.globals.contains(name) {
                     (format!("@{}", name), Type::I64)
+                } else {
+                    panic!("Undefined variable {}", name);
                 }
             }
             Expr::Index(arr, idx) => {
@@ -348,7 +363,7 @@ impl CodeGen {
                 let idx_val = self.cast_to_i64(idx_val, idx_ty);
 
                 let elem_ptr = self.new_reg();
-                self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
+                self.emit(&format!("{} = getelementptr i64 {}, {}", elem_ptr, arr_ptr, idx_val));
                 (elem_ptr, Type::I64)
             }
             _ => panic!("Expected lvalue"),

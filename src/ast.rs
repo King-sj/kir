@@ -19,7 +19,7 @@ pub enum ConstValue {
     Null,
     Array(Vec<ConstValue>),
     Struct(Vec<ConstValue>),
-    ZeroInit,
+    ZeroInit(Type),
 }
 
 #[derive(Debug, Clone)]

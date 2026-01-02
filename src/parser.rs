@@ -413,6 +413,28 @@ impl<'a> Parser<'a> {
                 self.eat(TokenType::StringLiteral("".to_string()))?;
                 Ok(ConstValue::String(val))
             }
+            TokenType::ZeroInit => {
+                self.eat(TokenType::ZeroInit)?;
+                let ty = self.parse_type()?;
+                Ok(ConstValue::ZeroInit(ty))
+            }
+            TokenType::LBracket => {
+                // Array constant: [val, val, ...]
+                self.eat(TokenType::LBracket)?;
+                let mut vals = Vec::new();
+                if !self.check(&TokenType::RBracket) {
+                    loop {
+                        vals.push(self.parse_const_value()?);
+                        if self.check(&TokenType::Comma) {
+                            self.eat(TokenType::Comma)?;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.eat(TokenType::RBracket)?;
+                Ok(ConstValue::Array(vals))
+            }
             _ => Err(format!("Expected constant value, found {:?}", self.current_token)),
         }
     }

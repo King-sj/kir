@@ -33,11 +33,17 @@ pub enum Expr {
     Call(String, Vec<Expr>),
     Assignment(Box<Expr>, Box<Expr>), // lvalue, rvalue
     Index(Box<Expr>, Box<Expr>), // array, index
+    Unary(UnaryOp, Box<Expr>),
 }
 
 #[derive(Debug)]
 pub enum Op {
-    Add, Sub, Mul, Div, Eq, Lt, Gt
+    Add, Sub, Mul, Div, Eq, Ne, Lt, Gt
+}
+
+#[derive(Debug)]
+pub enum UnaryOp {
+    Neg, Not
 }
 
 pub struct Parser<'a> {
@@ -52,7 +58,12 @@ impl<'a> Parser<'a> {
     }
 
     fn eat(&mut self, token: Token) {
-        if self.current_token == token {
+        let matches = match (&self.current_token, &token) {
+            (Token::Identifier(_), Token::Identifier(_)) => true,
+            (Token::Number(_), Token::Number(_)) => true,
+            (a, b) => a == b,
+        };
+        if matches {
             self.current_token = self.lexer.next_token();
         } else {
             panic!("Expected {:?}, got {:?}", token, self.current_token);
@@ -235,6 +246,11 @@ impl<'a> Parser<'a> {
                     let right = self.parse_relational();
                     left = Expr::Binary(Box::new(left), Op::Eq, Box::new(right));
                 }
+                Token::Ne => {
+                    self.eat(Token::Ne);
+                    let right = self.parse_relational();
+                    left = Expr::Binary(Box::new(left), Op::Ne, Box::new(right));
+                }
                 _ => break,
             }
         }
@@ -282,23 +298,39 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_mul(&mut self) -> Expr {
-        let mut left = self.parse_primary();
+        let mut left = self.parse_unary();
         loop {
             match self.current_token {
                 Token::Star => {
                     self.eat(Token::Star);
-                    let right = self.parse_primary();
+                    let right = self.parse_unary();
                     left = Expr::Binary(Box::new(left), Op::Mul, Box::new(right));
                 }
                 Token::Slash => {
                     self.eat(Token::Slash);
-                    let right = self.parse_primary();
+                    let right = self.parse_unary();
                     left = Expr::Binary(Box::new(left), Op::Div, Box::new(right));
                 }
                 _ => break,
             }
         }
         left
+    }
+
+    fn parse_unary(&mut self) -> Expr {
+        match self.current_token {
+            Token::Minus => {
+                self.eat(Token::Minus);
+                let expr = self.parse_unary();
+                Expr::Unary(UnaryOp::Neg, Box::new(expr))
+            }
+            Token::Not => {
+                self.eat(Token::Not);
+                let expr = self.parse_unary();
+                Expr::Unary(UnaryOp::Not, Box::new(expr))
+            }
+            _ => self.parse_primary(),
+        }
     }
 
     fn parse_primary(&mut self) -> Expr {
