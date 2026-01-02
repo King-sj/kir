@@ -17,12 +17,14 @@ impl SymbolTable {
 
 pub struct SemanticAnalyzer {
     pub symbol_table: SymbolTable,
+    pub imports: std::collections::HashSet<String>,
 }
 
 impl SemanticAnalyzer {
     pub fn new() -> Self {
         SemanticAnalyzer {
             symbol_table: SymbolTable::new(),
+            imports: std::collections::HashSet::new(),
         }
     }
 
@@ -41,6 +43,22 @@ impl SemanticAnalyzer {
                         return Err(format!("Duplicate global definition: {}", global.name));
                     }
                     self.symbol_table.globals.insert(global.name.clone(), global.clone());
+                }
+                TopLevel::Import(path, alias) => {
+                    // Assuming path is the module name or path.
+                    // If alias is present, we track that. If not, we track the module name.
+                    // The parser likely handles "import foo as bar" -> Import("foo", "bar")
+                    // and "import foo" -> Import("foo", "foo") or Import("foo", "")?
+                    // We'll assume alias is the name used in code.
+                    let name = if alias.is_empty() {
+                        // Extract filename stem from path? Or just use path?
+                        // For now, let's assume path is the name if alias is empty.
+                        // But usually imports are like "import math".
+                        path.clone()
+                    } else {
+                        alias.clone()
+                    };
+                    self.imports.insert(name);
                 }
                 _ => {}
             }
@@ -93,40 +111,29 @@ impl SemanticAnalyzer {
             let clean_name = name.trim_start_matches('@');
 
             if let Some(callee) = self.symbol_table.functions.get(clean_name) {
-                if callee.params.len() != args.len() {
-                    // VarArgs handling could be added here (if is_var_arg)
-                    return Err(format!("Function {} expects {} arguments, got {}", name, callee.params.len(), args.len()));
+                if callee.is_variadic {
+                    if args.len() < callee.params.len() {
+                        return Err(format!("Function {} expects at least {} arguments, got {}", name, callee.params.len(), args.len()));
+                    }
+                } else {
+                    if callee.params.len() != args.len() {
+                        return Err(format!("Function {} expects {} arguments, got {}", name, callee.params.len(), args.len()));
+                    }
                 }
             } else {
-                // If it starts with @, it should be in the symbol table (as a decl or def)
-                // If it's not, it's undefined.
-                if name.starts_with("@") {
-                     // But wait, maybe it's a runtime function that wasn't declared?
-                     // The user said: "undef_func中的foo虽然声明了，若runtime 中有定义的话不应该报错，若 runtime 中无定义则应该报链接错误"
-                     // This implies that if it IS declared, it should be in symbol table.
-                     // If it is NOT declared, but used, it should be a linker error?
-                     // No, "undef_func中的foo虽然声明了" means "foo IS declared in the test case".
-                     // So it SHOULD be in the symbol table.
-                     // If it is in the symbol table, we check args.
-                     // If it is NOT in the symbol table, it means it wasn't declared.
-                     // If it wasn't declared, should we allow it?
-                     // "若 runtime 中无定义则应该报链接错误" implies we should allow implicit declaration?
-                     // Or maybe the user implies that `decl` might be missing but we should still allow it if it exists in runtime?
-                     // No, "undef_func中的foo虽然声明了" -> "foo IS declared".
-                     // So the test case HAS `decl foo`.
-                     // So `foo` IS in symbol table.
-                     // So why did it fail before?
-                     // Because `name` was `@foo` and key was `foo`.
-                     // So stripping `@` should fix the "Undefined function" error for declared functions.
-
-                     // What if it is NOT declared?
-                     // "若 runtime 中有定义的话不应该报错" -> If defined in runtime, shouldn't error.
-                     // This implies we should allow calling functions that are NOT in the symbol table, assuming they might be in runtime.
-                     // So we should NOT return error here. We should just warn or ignore.
-                     // The linker will catch it if it's missing.
-                     // So I should remove the "Undefined function" error.
+                // If it's not a local variable (doesn't start with %), it must be a global function.
+                // If it's not in the symbol table, it's undefined.
+                if !name.starts_with('%') {
+                    // Check if it's a call to an imported module function (e.g. math.add)
+                    if let Some(dot_pos) = clean_name.find('.') {
+                        let module_name = &clean_name[..dot_pos];
+                        if self.imports.contains(module_name) {
+                            // It's a call to an imported module. We trust it exists for now.
+                            return Ok(());
+                        }
+                    }
+                    return Err(format!("Undefined function: {}", clean_name));
                 }
-                // Otherwise it might be a local function pointer, skip for now
             }
         }
         Ok(())

@@ -123,8 +123,15 @@ impl<'a> Parser<'a> {
 
         self.eat(TokenType::LParen)?;
         let mut params = Vec::new();
+        let mut is_variadic = false;
         if !self.check(&TokenType::RParen) {
             loop {
+                if self.check(&TokenType::DotDotDot) {
+                    self.eat(TokenType::DotDotDot)?;
+                    is_variadic = true;
+                    break;
+                }
+
                 let ty = self.parse_type()?;
                 let pname = if is_decl {
                     // In decl, param name is optional in some languages, but grammar says Param ::= Type IDENTIFIER
@@ -170,6 +177,7 @@ impl<'a> Parser<'a> {
                 blocks: Vec::new(),
                 is_decl: true,
                 is_pub: true, // Decls are always public/external
+                is_variadic,
             }))
         } else {
             self.eat(TokenType::LBrace)?;
@@ -186,6 +194,7 @@ impl<'a> Parser<'a> {
                 blocks,
                 is_decl: false,
                 is_pub,
+                is_variadic,
             }))
         }
     }

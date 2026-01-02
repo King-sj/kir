@@ -1,4 +1,4 @@
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func factorial(i32 %n) -> i32 {
 entry:
@@ -31,6 +31,6 @@ loop_end:
 func main() -> i32 {
 entry:
     %res = call i32 factorial(5)
-    call unit print_int(%res)
+    call unit print("%d\n", %res)
     ret i32 0
 }

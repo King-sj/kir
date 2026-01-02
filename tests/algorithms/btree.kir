@@ -1,6 +1,6 @@
 
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 // B-Tree implementation (Minimum degree t=2)
 // Max keys = 2*t - 1 = 3
@@ -336,7 +336,7 @@ trav_child:
 
 print_key:
     %key = call i32 get_key(%node, %curr)
-    call unit print_int(%key)
+    call unit print("%d\n", %key)
 
     %next = add i32 %curr, 1
     store i32 %next, ptr<i32> %i_ptr

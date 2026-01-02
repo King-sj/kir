@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func init_tree(ptr<i8> %tree) -> unit {
 entry:
@@ -365,7 +365,7 @@ body:
     call unit inorder(%left, %nil)
 
     %key = load i32, ptr<i8> %u
-    call unit print_int(%key)
+    call unit print("%d\n", %key)
 
     %right_ptr = getelementptr i8 %u, 16
     %right = load ptr<i8>, ptr<i8> %right_ptr

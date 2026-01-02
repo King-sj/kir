@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func bubblesort(ptr<i8> %arr, i32 %size) -> unit {
 entry:
@@ -76,19 +76,19 @@ entry:
     call unit bubblesort(%arr, 5)
 
     %v0 = load i32, ptr<i32> %arr
-    call unit print_int(%v0)
+    call unit print("%d\n", %v0)
 
     %v1 = load i32, ptr<i32> %p1
-    call unit print_int(%v1)
+    call unit print("%d\n", %v1)
 
     %v2 = load i32, ptr<i32> %p2
-    call unit print_int(%v2)
+    call unit print("%d\n", %v2)
 
     %v3 = load i32, ptr<i32> %p3
-    call unit print_int(%v3)
+    call unit print("%d\n", %v3)
 
     %v4 = load i32, ptr<i32> %p4
-    call unit print_int(%v4)
+    call unit print("%d\n", %v4)
 
     ret i32 0
 }

@@ -1,7 +1,7 @@
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 pub func print_val(i32 %x) -> unit {
 entry:
-    call unit print_int(%x)
+    call unit print("%d\n", %x)
     ret unit 0
 }

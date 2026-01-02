@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func bfs(ptr<i8> %adj, i32 %nodes, i32 %start_node) -> unit {
 entry:
@@ -56,7 +56,7 @@ process_node:
     %curr_q_ptr = getelementptr i8 %queue, %q_off
     %curr = load i32, ptr<i32> %curr_q_ptr
 
-    call unit print_int(%curr)
+    call unit print("%d\n", %curr)
 
     %new_head = add i32 %h_idx, 1
     store i32 %new_head, ptr<i32> %q_head

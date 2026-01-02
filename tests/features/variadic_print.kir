@@ -1,0 +1,7 @@
+decl print(ptr<i8> fmt, ...) -> unit;
+
+func main() -> i32 {
+entry:
+    call unit print("Variadic test: %s %d\n", "Success", 100)
+    ret i32 0
+}

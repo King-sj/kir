@@ -22,7 +22,7 @@ fn main() {
     }
 
     let mut entry_file = String::new();
-    let mut runtime_path = "runtime.c".to_string();
+    let mut runtime_path = "libkir_rt.a".to_string();
 
     let mut i = 1;
     while i < args.len() {

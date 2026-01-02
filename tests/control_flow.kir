@@ -1,4 +1,4 @@
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func main() -> i32 {
 entry:
@@ -6,10 +6,10 @@ entry:
     br_cond %cond, then, else
 
 then:
-    call unit print_int(1)
+    call unit print("%d\n", 1)
     ret i32 0
 
 else:
-    call unit print_int(0)
+    call unit print("%d\n", 0)
     ret i32 0
 }

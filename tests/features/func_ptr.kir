@@ -13,6 +13,8 @@ entry:
 func main() -> i32 {
 entry:
     %res = call i32 apply(my_add, 10, 20)
-    call unit @print_int(%res)
+    call unit print("%d\n", %res)
     ret i32 0
 }
+
+decl print(ptr<i8> fmt, ...) -> unit;

@@ -26,6 +26,7 @@ pub enum TokenType {
     Star, // *
     Percent, // %
     At, // @
+    DotDotDot, // ...
 
     EOF,
 }

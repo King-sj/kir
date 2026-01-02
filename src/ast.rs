@@ -83,6 +83,7 @@ pub struct Function {
     pub blocks: Vec<BasicBlock>,
     pub is_decl: bool,
     pub is_pub: bool,
+    pub is_variadic: bool,
 }
 
 #[derive(Debug, Clone)]

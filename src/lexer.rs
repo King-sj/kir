@@ -145,6 +145,23 @@ impl<'a> Lexer<'a> {
                     TokenType::Identifier("-".to_string())
                 }
             }
+            '.' => {
+                if let Some(&'.') = self.peek() {
+                    self.advance();
+                    if let Some(&'.') = self.peek() {
+                        self.advance();
+                        TokenType::DotDotDot
+                    } else {
+                        panic!("Unexpected character '.' at line {}", self.line);
+                    }
+                } else {
+                    // Could be part of a float? But lex_number handles floats starting with digit.
+                    // If we have .123, lex_number should handle it?
+                    // Current lex_number starts with digit.
+                    // Let's assume .123 is not supported or handled here.
+                    panic!("Unexpected character '.' at line {}", self.line);
+                }
+            },
             '%' => {
                 // Local identifier
                 let mut name = String::new();

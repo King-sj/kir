@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func create_node(i32 %val) -> ptr<i8> {
 entry:
@@ -55,7 +55,7 @@ traverse:
     call unit inorder(%left_child)
 
     %val = load i32, ptr<i8> %root
-    call unit print_int(%val)
+    call unit print("%d\n", %val)
 
     %right_ptr_addr = getelementptr i64 %root, 2
     %right_child = load i64, ptr<i64> %right_ptr_addr

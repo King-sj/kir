@@ -1,6 +1,6 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
 decl kir_free(ptr<i8> %ptr) -> unit
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func create_node(i32 %val) -> ptr<i8> {
 entry:
@@ -49,7 +49,7 @@ loop_cond:
 
 loop_body:
     %val = load i32, ptr<i8> %curr
-    call unit print_int(%val)
+    call unit print("%d\n", %val)
 
     %next_field_addr = getelementptr i64 %curr, 1
     %next_val = load i64, ptr<i64> %next_field_addr

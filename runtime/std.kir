@@ -1,0 +1,10 @@
+# Standard Library Declarations
+
+# I/O
+decl print(ptr<i8> fmt, ...) -> unit;
+decl input(ptr<i8> fmt, ...) -> i32;
+decl println(ptr<i8> s) -> unit;
+
+# Memory
+decl kir_malloc(i64 size) -> ptr<unit>;
+decl kir_free(ptr<unit> p) -> unit;

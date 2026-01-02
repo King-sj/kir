@@ -1,4 +1,4 @@
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func my_add(i32 %a, i32 %b) -> i32 {
 entry:
@@ -9,6 +9,6 @@ entry:
 func main() -> i32 {
 entry:
     %sum = call i32 my_add(10, 20)
-    call unit print_int(%sum)
+    call unit print("%d\n", %sum)
     ret i32 0
 }

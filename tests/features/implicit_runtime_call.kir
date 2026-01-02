@@ -1,0 +1,7 @@
+func main() -> i32 {
+entry:
+    call i32 print("Hello Implicit Runtime!\n")
+    %ptr = call ptr<i8> kir_malloc(16)
+    call unit kir_free(%ptr)
+    ret i32 0
+}

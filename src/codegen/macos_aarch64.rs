@@ -10,6 +10,7 @@ pub struct CodeGen {
     current_func_name: String,
     module_name: String,
     decls: HashMap<String, bool>, // name -> is_decl
+    func_signatures: HashMap<String, (usize, bool)>, // name -> (param_count, is_variadic)
 }
 
 impl CodeGen {
@@ -23,6 +24,7 @@ impl CodeGen {
             current_func_name: String::new(),
             module_name,
             decls: HashMap::new(),
+            func_signatures: HashMap::new(),
         }
     }
 
@@ -57,6 +59,12 @@ impl CodeGen {
         if raw_name == "main" {
             return "_main".to_string();
         }
+        if raw_name == "print" {
+            return "_printf".to_string();
+        }
+        if raw_name == "input" {
+            return "_scanf".to_string();
+        }
 
         if raw_name.contains('.') {
              let parts: Vec<&str> = raw_name.split('.').collect();
@@ -80,11 +88,12 @@ impl CodeGen {
     }
 
     pub fn generate(&mut self, program: &Program) -> String {
-        // Collect decls first
+        // Collect decls and signatures first
         for decl in &program.decls {
             match decl {
                 TopLevel::Function(func) => {
                     self.decls.insert(func.name.clone(), func.is_decl);
+                    self.func_signatures.insert(func.name.clone(), (func.params.len(), func.is_variadic));
                 }
                 TopLevel::Global(global) => {
                     self.decls.insert(global.name.clone(), false);
@@ -323,6 +332,12 @@ impl CodeGen {
                     BinaryOp::Sub => self.output.push_str(&format!("    sub {}, {}, {}\n", r0, r0, r1)),
                     BinaryOp::Mul => self.output.push_str(&format!("    mul {}, {}, {}\n", r0, r0, r1)),
                     BinaryOp::Div => self.output.push_str(&format!("    sdiv {}, {}, {}\n", r0, r0, r1)),
+                    BinaryOp::Rem => {
+                        let r2 = if is_32 { "w2" } else { "x2" };
+                        self.output.push_str(&format!("    mov {}, {}\n", r2, r0));
+                        self.output.push_str(&format!("    sdiv {}, {}, {}\n", r0, r0, r1));
+                        self.output.push_str(&format!("    msub {}, {}, {}, {}\n", r0, r0, r1, r2));
+                    }
                     BinaryOp::Eq => {
                         self.output.push_str(&format!("    cmp {}, {}\n", r0, r1));
                         self.output.push_str("    cset x0, eq\n");
@@ -414,29 +429,96 @@ impl CodeGen {
                 if let Some(d) = dest { self.store_result("x0", d); }
             }
             Expr::Call(_, func, args) => {
-                    for (i, arg) in args.iter().enumerate() {
-                    if i < 8 {
-                        let reg = format!("x{}", i);
-                        self.load_operand(arg, &reg);
+                // Determine if variadic
+                let mut is_variadic = false;
+                let mut fixed_params = args.len(); // Default to all fixed if unknown
+
+                if let Operand::Var(name) = func {
+                    let clean_name = name.trim_start_matches('@');
+                    if let Some((count, variadic)) = self.func_signatures.get(clean_name) {
+                        fixed_params = *count;
+                        is_variadic = *variadic;
                     }
                 }
 
-                match func {
-                    Operand::Var(name) => {
-                        if name.starts_with('%') {
-                            // Indirect call
-                            self.load_operand(func, "x8");
-                            self.output.push_str("    blr x8\n");
-                        } else {
-                            // Direct call
-                            let asm_name = self.resolve_asm_name(name);
-                            self.output.push_str(&format!("    bl {}\n", asm_name));
+                if is_variadic {
+                    // Apple AArch64 Variadic ABI:
+                    // Fixed arguments are passed in registers (x0-x7).
+                    // Variadic arguments are passed on the STACK.
+                    // Each arg is 8 bytes (for now).
+
+                    // 1. Pass fixed args in registers
+                    for i in 0..fixed_params {
+                        if i < args.len() {
+                            let reg = format!("x{}", i);
+                            self.load_operand(&args[i], &reg);
                         }
                     }
-                    _ => {
-                        // Indirect via const?
-                        self.load_operand(func, "x8");
-                        self.output.push_str("    blr x8\n");
+
+                    // 2. Pass variadic args on stack
+                    let variadic_args = &args[fixed_params..];
+                    let variadic_count = variadic_args.len();
+
+                    // Align stack to 16 bytes
+                    let stack_space = (variadic_count * 8 + 15) & !15;
+
+                    if stack_space > 0 {
+                        self.output.push_str(&format!("    sub sp, sp, #{}\n", stack_space));
+                    }
+
+                    for (i, arg) in variadic_args.iter().enumerate() {
+                        // Load arg into temporary register (x8)
+                        self.load_operand(arg, "x8");
+                        // Store onto stack
+                        self.output.push_str(&format!("    str x8, [sp, #{}]\n", i * 8));
+                    }
+
+                    // Call function
+                    match func {
+                        Operand::Var(name) => {
+                            if name.starts_with('%') {
+                                self.load_operand(func, "x8");
+                                self.output.push_str("    blr x8\n");
+                            } else {
+                                let asm_name = self.resolve_asm_name(name);
+                                self.output.push_str(&format!("    bl {}\n", asm_name));
+                            }
+                        }
+                        _ => {
+                            self.load_operand(func, "x8");
+                            self.output.push_str("    blr x8\n");
+                        }
+                    }
+
+                    // Restore stack
+                    if stack_space > 0 {
+                        self.output.push_str(&format!("    add sp, sp, #{}\n", stack_space));
+                    }
+
+                } else {
+                    // Standard call
+                    for (i, arg) in args.iter().enumerate() {
+                        if i < 8 {
+                            let reg = format!("x{}", i);
+                            self.load_operand(arg, &reg);
+                        }
+                    }
+                    // TODO: Handle >8 args on stack
+
+                    match func {
+                        Operand::Var(name) => {
+                            if name.starts_with('%') {
+                                self.load_operand(func, "x8");
+                                self.output.push_str("    blr x8\n");
+                            } else {
+                                let asm_name = self.resolve_asm_name(name);
+                                self.output.push_str(&format!("    bl {}\n", asm_name));
+                            }
+                        }
+                        _ => {
+                            self.load_operand(func, "x8");
+                            self.output.push_str("    blr x8\n");
+                        }
                     }
                 }
 

@@ -4,6 +4,13 @@ use std::path::Path;
 
 #[test]
 fn test_compile_and_run() {
+    // Build the runtime first
+    let status = Command::new("cargo")
+        .args(&["build", "--release", "--manifest-path", "runtime/Cargo.toml"])
+        .status()
+        .expect("Failed to build runtime");
+    assert!(status.success());
+
     // Build the compiler first
     let status = Command::new("cargo")
         .args(&["build"])
@@ -85,6 +92,8 @@ fn run_error_test(kir_path: &Path, err_path: &Path, compiler: &str) -> bool {
     // Compile
     let compile_output = Command::new(compiler)
         .arg(kir_path)
+        .arg("--runtime")
+        .arg("runtime/target/release/libkir_rt.a")
         .output()
         .expect("Failed to run compiler");
 
@@ -116,6 +125,8 @@ fn run_test(kir_path: &Path, ans_path: &Path, compiler: &str) -> bool {
     // Compile
     let compile_output = Command::new(compiler)
         .arg(kir_path)
+        .arg("--runtime")
+        .arg("runtime/target/release/libkir_rt.a")
         .output()
         .expect("Failed to run compiler");
 

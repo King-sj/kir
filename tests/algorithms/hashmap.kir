@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func create_node(i32 %key, i32 %val) -> ptr<i8> {
 entry:
@@ -102,19 +102,19 @@ start_test:
     call unit put(%buckets, 2, 400)
 
     %v1 = call i32 get(%buckets, 1)
-    call unit print_int(%v1)
+    call unit print("%d\n", %v1)
 
     %v2 = call i32 get(%buckets, 11)
-    call unit print_int(%v2)
+    call unit print("%d\n", %v2)
 
     %v3 = call i32 get(%buckets, 21)
-    call unit print_int(%v3)
+    call unit print("%d\n", %v3)
 
     %v4 = call i32 get(%buckets, 2)
-    call unit print_int(%v4)
+    call unit print("%d\n", %v4)
 
     %v5 = call i32 get(%buckets, 3)
-    call unit print_int(%v5)
+    call unit print("%d\n", %v5)
 
     ret i32 0
 }

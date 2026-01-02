@@ -1,5 +1,5 @@
 decl kir_malloc(i64 %size) -> ptr<i8>
-decl print_int(i32 %x) -> unit
+decl print(ptr<i8> fmt, ...) -> unit
 
 func binary_search(ptr<i8> %arr, i32 %size, i32 %target) -> i32 {
 entry:
@@ -65,16 +65,16 @@ entry:
     store i32 50, ptr<i32> %p4
 
     %idx1 = call i32 binary_search(%arr, 5, 30)
-    call unit print_int(%idx1)
+    call unit print("%d\n", %idx1)
 
     %idx2 = call i32 binary_search(%arr, 5, 10)
-    call unit print_int(%idx2)
+    call unit print("%d\n", %idx2)
 
     %idx3 = call i32 binary_search(%arr, 5, 50)
-    call unit print_int(%idx3)
+    call unit print("%d\n", %idx3)
 
     %idx4 = call i32 binary_search(%arr, 5, 99)
-    call unit print_int(%idx4)
+    call unit print("%d\n", %idx4)
 
     ret i32 0
 }
