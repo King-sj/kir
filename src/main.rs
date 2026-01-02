@@ -5,6 +5,7 @@ mod parser;
 mod codegen;
 mod sema;
 mod plugin;
+mod automata;
 
 use std::fs::File;
 use std::io::Read;

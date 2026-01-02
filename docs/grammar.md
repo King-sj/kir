@@ -40,7 +40,7 @@ GlobalDef       ::= "global" IDENTIFIER "=" ConstValue
 /* 函数定义 */
 FunctionDef     ::= "func" IDENTIFIER "(" ParamList? ")" "->" Type "{" BasicBlock+ "}"
 
-ParamList       ::= Param ("," Param)*
+ParamList       ::= Param ("," Param)* ("," "...")? | "..."
 Param           ::= Type IDENTIFIER
 
 /* 基本块 */

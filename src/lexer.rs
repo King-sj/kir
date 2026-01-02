@@ -1,93 +1,165 @@
 use crate::token::{Token, TokenType};
-use std::iter::Peekable;
+use crate::automata::{LexerGenerator, CombinedDFA};
 use std::str::Chars;
 
 pub struct Lexer<'a> {
     input: &'a str,
-    chars: Peekable<Chars<'a>>,
+    pos: usize,
     line: usize,
     col: usize,
+    dfa: CombinedDFA,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(input: &'a str) -> Self {
         Lexer {
             input,
-            chars: input.chars().peekable(),
+            pos: 0,
             line: 1,
             col: 1,
+            dfa: Self::build_dfa(),
         }
     }
 
-    fn advance(&mut self) -> Option<char> {
-        let c = self.chars.next();
-        if let Some(ch) = c {
-            if ch == '\n' {
-                self.line += 1;
-                self.col = 1;
-            } else {
-                self.col += 1;
+    fn build_dfa() -> CombinedDFA {
+        let mut generator = LexerGenerator::new();
+
+        // Definitions
+        generator.define("DIGIT", "[0-9]").unwrap();
+        generator.define("LETTER", "[a-zA-Z_]").unwrap();
+        generator.define("ALPHANUM", "[a-zA-Z0-9_.]").unwrap();
+
+        // Keywords
+        generator.add_token("KW_FUNC", "func").unwrap();
+        generator.add_token("KW_DECL", "decl").unwrap();
+        generator.add_token("KW_GLOBAL", "global").unwrap();
+        generator.add_token("KW_TYPE", "type").unwrap();
+        generator.add_token("KW_STRUCT", "struct").unwrap();
+        generator.add_token("KW_IMPORT", "import").unwrap();
+        generator.add_token("KW_AS", "as").unwrap();
+        generator.add_token("KW_PUB", "pub").unwrap();
+
+        // Instructions
+        generator.add_token("KW_ADD", "add").unwrap();
+        generator.add_token("KW_SUB", "sub").unwrap();
+        generator.add_token("KW_MUL", "mul").unwrap();
+        generator.add_token("KW_DIV", "div").unwrap();
+        generator.add_token("KW_REM", "rem").unwrap();
+        generator.add_token("KW_AND", "and").unwrap();
+        generator.add_token("KW_OR", "or").unwrap();
+        generator.add_token("KW_XOR", "xor").unwrap();
+        generator.add_token("KW_SHL", "shl").unwrap();
+        generator.add_token("KW_LSHR", "lshr").unwrap();
+        generator.add_token("KW_ASHR", "ashr").unwrap();
+        generator.add_token("KW_EQ", "eq").unwrap();
+        generator.add_token("KW_NE", "ne").unwrap();
+        generator.add_token("KW_LT", "lt").unwrap();
+        generator.add_token("KW_LE", "le").unwrap();
+        generator.add_token("KW_GT", "gt").unwrap();
+        generator.add_token("KW_GE", "ge").unwrap();
+        generator.add_token("KW_NOT", "not").unwrap();
+        generator.add_token("KW_NEG", "neg").unwrap();
+        generator.add_token("KW_LOAD", "load").unwrap();
+        generator.add_token("KW_STORE", "store").unwrap();
+        generator.add_token("KW_ALLOC_STACK", "alloc_stack").unwrap();
+        generator.add_token("KW_ALLOC_HEAP", "alloc_heap").unwrap();
+        generator.add_token("KW_FREE_HEAP", "free_heap").unwrap();
+        generator.add_token("KW_GETELEMENTPTR", "getelementptr").unwrap();
+        generator.add_token("KW_CALL", "call").unwrap();
+        generator.add_token("KW_SYSCALL", "syscall").unwrap();
+        generator.add_token("KW_PHI", "phi").unwrap();
+        generator.add_token("KW_SELECT", "select").unwrap();
+        generator.add_token("KW_RET", "ret").unwrap();
+        generator.add_token("KW_BR_COND", "br_cond").unwrap(); // Must be before br
+        generator.add_token("KW_BR", "br").unwrap();
+        generator.add_token("KW_SWITCH", "switch").unwrap();
+
+        // Types
+        generator.add_token("TY_I1", "i1").unwrap();
+        generator.add_token("TY_I8", "i8").unwrap();
+        generator.add_token("TY_I16", "i16").unwrap();
+        generator.add_token("TY_I32", "i32").unwrap();
+        generator.add_token("TY_I64", "i64").unwrap();
+        generator.add_token("TY_F32", "f32").unwrap();
+        generator.add_token("TY_F64", "f64").unwrap();
+        generator.add_token("TY_UNIT", "unit").unwrap();
+        generator.add_token("TY_PTR", "ptr").unwrap();
+        generator.add_token("TY_ARRAY", "array").unwrap();
+
+        // Symbols
+        generator.add_token("SYM_ARROW", "->").unwrap();
+        generator.add_token("SYM_DOTDOTDOT", "\\.\\.\\.").unwrap();
+        generator.add_token("SYM_LPAREN", "\\(").unwrap();
+        generator.add_token("SYM_RPAREN", "\\)").unwrap();
+        generator.add_token("SYM_LBRACE", "\\{").unwrap();
+        generator.add_token("SYM_RBRACE", "\\}").unwrap();
+        generator.add_token("SYM_LBRACKET", "\\[").unwrap();
+        generator.add_token("SYM_RBRACKET", "\\]").unwrap();
+        generator.add_token("SYM_COMMA", ",").unwrap();
+        generator.add_token("SYM_COLON", ":").unwrap();
+        generator.add_token("SYM_EQUAL", "=").unwrap();
+        generator.add_token("SYM_STAR", "\\*").unwrap();
+        generator.add_token("SYM_LT", "<").unwrap();
+        generator.add_token("SYM_GT", ">").unwrap();
+
+        // Identifiers
+        generator.add_token("ID_LOCAL", "%{ALPHANUM}+").unwrap();
+        generator.add_token("ID_GLOBAL", "@{ALPHANUM}+").unwrap();
+        generator.add_token("ID", "{LETTER}{ALPHANUM}*").unwrap();
+
+        // Numbers
+        // Note: Negative numbers are handled by optional -?
+        generator.add_token("FLOAT", "-?{DIGIT}+\\.{DIGIT}*").unwrap();
+        generator.add_token("INTEGER", "-?{DIGIT}+").unwrap();
+
+        // Fallback for single chars that might be identifiers or symbols not covered
+        // generator.add_token("CHAR", ".").unwrap(); // Too broad?
+
+        generator.generate()
+    }
+
+    fn advance_n(&mut self, n: usize) {
+        for _ in 0..n {
+            if self.pos < self.input.len() {
+                let c = self.input[self.pos..].chars().next().unwrap();
+                if c == '\n' {
+                    self.line += 1;
+                    self.col = 1;
+                } else {
+                    self.col += 1;
+                }
+                self.pos += c.len_utf8();
             }
         }
-        c
     }
 
-    fn peek(&mut self) -> Option<&char> {
-        self.chars.peek()
-    }
+    fn skip_whitespace_and_comments(&mut self) {
+        loop {
+            if self.pos >= self.input.len() {
+                break;
+            }
+            let remaining = &self.input[self.pos..];
+            let c = remaining.chars().next().unwrap();
 
-    fn skip_whitespace(&mut self) {
-        while let Some(&c) = self.peek() {
             if c.is_whitespace() {
-                self.advance();
-            } else if c == ';' { // Comment
-                while let Some(&ch) = self.peek() {
+                self.advance_n(c.len_utf8());
+            } else if c == ';' {
+                // Comment ;
+                while self.pos < self.input.len() {
+                    let ch = self.input[self.pos..].chars().next().unwrap();
                     if ch == '\n' {
                         break;
                     }
-                    self.advance();
+                    self.advance_n(ch.len_utf8());
                 }
-            } else if c == '/' {
-                // Check for //
-                // We need to peek ahead without advancing if possible, or advance and handle.
-                // Since we can't easily peek 2 chars with current struct (only 1 char peek),
-                // we might need to change how we handle this.
-                // But wait, `chars` is Peekable. We can clone it to peek further? No.
-                // Let's just check if it is a comment.
-                // If we consume '/' and it's NOT a comment, we messed up because next_token expects to find it.
-                // BUT, `skip_whitespace` is called inside `next_token`.
-                // If we find it's NOT a comment, we can't easily "unread".
-                // However, `next_token` calls `skip_whitespace` FIRST.
-                // If `skip_whitespace` consumes a `/` that is a division, `next_token` won't see it.
-
-                // FIX: Don't handle `/` in skip_whitespace unless we are SURE.
-                // But we can't be sure without peeking 2 chars.
-                // Let's modify `peek` or just handle `//` in `next_token` as a comment?
-                // No, comments should be skipped transparently.
-
-                // Let's try to peek the iterator?
-                // `self.chars` is `Peekable<Chars>`. `peek()` returns reference to next item.
-                // We can't peek 2 items.
-                // We can implement a 1-token lookahead buffer or similar.
-                // OR, we can just say: comments start with `;`.
-                // If user wants `//`, we need better lexer.
-                // Let's stick to `;` for now to avoid breaking `div`.
-                // Wait, I can clone the iterator to peek!
-                let mut lookahead = self.chars.clone();
-                lookahead.next(); // Skip current '/'
-                if let Some(&'/') = lookahead.peek() {
-                    // It IS a comment '//'
-                    self.advance(); // consume first /
-                    self.advance(); // consume second /
-                    while let Some(&ch) = self.peek() {
-                        if ch == '\n' {
-                            break;
-                        }
-                        self.advance();
+            } else if remaining.starts_with("//") {
+                // Comment //
+                while self.pos < self.input.len() {
+                    let ch = self.input[self.pos..].chars().next().unwrap();
+                    if ch == '\n' {
+                        break;
                     }
-                } else {
-                    // It is NOT a comment (e.g. division), so stop skipping whitespace
-                    break;
+                    self.advance_n(ch.len_utf8());
                 }
             } else {
                 break;
@@ -95,236 +167,146 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub fn next_token(&mut self) -> Token {
-        self.skip_whitespace();
-
+    fn lex_string(&mut self) -> Token {
         let start_line = self.line;
         let start_col = self.col;
 
-        let c = match self.advance() {
-            Some(c) => c,
-            None => return Token { kind: TokenType::EOF, line: start_line, col: start_col },
-        };
-
-        let kind = match c {
-            '(' => TokenType::LParen,
-            ')' => TokenType::RParen,
-            '{' => TokenType::LBrace,
-            '}' => TokenType::RBrace,
-            '[' => TokenType::LBracket,
-            ']' => TokenType::RBracket,
-            ',' => TokenType::Comma,
-            ':' => TokenType::Colon,
-            '=' => TokenType::Equal,
-            '*' => TokenType::Star,
-            '<' => TokenType::Lt,
-            '>' => TokenType::Gt,
-            '-' => {
-                if let Some(&'>') = self.peek() {
-                    self.advance();
-                    TokenType::Arrow
-                } else {
-                    // Could be sub or neg, but we handle keywords/identifiers separately?
-                    // Actually sub/neg are keywords in our grammar.
-                    // But wait, '-' could be part of a number?
-                    // Let's assume negative numbers are handled or separate tokens.
-                    // For now, let's treat it as a char, but wait, our grammar uses "sub", "neg".
-                    // So '-' is likely not an operator in IR, IR uses "sub".
-                    // But wait, what about negative integers? "-10".
-                    // We'll handle that in number parsing or as a separate token.
-                    // Let's return a generic Unknown or handle it if needed.
-                    // Actually, IR usually uses `sub` instruction, but constants might be negative.
-                    // Let's peek for digit.
-                    if let Some(d) = self.peek() {
-                        if d.is_digit(10) {
-                            return self.lex_number(c, start_line, start_col);
-                        }
-                    }
-                    // If not number, what is it? IR doesn't use '-' for operators usually.
-                    // Maybe it's just a char.
-                    TokenType::Identifier("-".to_string())
-                }
-            }
-            '.' => {
-                if let Some(&'.') = self.peek() {
-                    self.advance();
-                    if let Some(&'.') = self.peek() {
-                        self.advance();
-                        TokenType::DotDotDot
-                    } else {
-                        panic!("Unexpected character '.' at line {}", self.line);
-                    }
-                } else {
-                    // Could be part of a float? But lex_number handles floats starting with digit.
-                    // If we have .123, lex_number should handle it?
-                    // Current lex_number starts with digit.
-                    // Let's assume .123 is not supported or handled here.
-                    panic!("Unexpected character '.' at line {}", self.line);
-                }
-            },
-            '%' => {
-                // Local identifier
-                let mut name = String::new();
-                while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
-                        name.push(self.advance().unwrap());
-                    } else {
-                        break;
-                    }
-                }
-                TokenType::Identifier(format!("%{}", name))
-            }
-            '@' => {
-                // Global identifier
-                let mut name = String::new();
-                while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
-                        name.push(self.advance().unwrap());
-                    } else {
-                        break;
-                    }
-                }
-                TokenType::Identifier(format!("@{}", name))
-            }
-            '"' => {
-                let mut s = String::new();
-                while let Some(&ch) = self.peek() {
-                    if ch == '"' {
-                        self.advance();
-                        break;
-                    }
-                    if ch == '\\' {
-                        self.advance();
-                        match self.advance() {
-                            Some('n') => s.push('\n'),
-                            Some('t') => s.push('\t'),
-                            Some('0') => {
-                                // Handle \00
-                                if let Some(&'0') = self.peek() {
-                                    self.advance();
-                                    s.push('\0');
-                                } else {
-                                    s.push('\0');
-                                }
-                            }
-                            Some(other) => s.push(other),
-                            None => break,
-                        }
-                    } else {
-                        s.push(self.advance().unwrap());
-                    }
-                }
-                TokenType::StringLiteral(s)
-            }
-            _ if c.is_digit(10) => {
-                return self.lex_number(c, start_line, start_col);
-            }
-            _ if c.is_alphabetic() || c == '_' => {
-                let mut ident = String::new();
-                ident.push(c);
-                while let Some(&ch) = self.peek() {
-                    if ch.is_alphanumeric() || ch == '_' || ch == '.' {
-                        ident.push(self.advance().unwrap());
-                    } else {
-                        break;
-                    }
-                }
-
-                // Check for keywords
-                match ident.as_str() {
-                    "func" => TokenType::Func,
-                    "decl" => TokenType::Decl,
-                    "global" => TokenType::Global,
-                    "type" => TokenType::Type,
-                    "struct" => TokenType::Struct,
-                    "import" => TokenType::Import,
-                    "as" => TokenType::As,
-                    "pub" => TokenType::Pub,
-                    "add" => TokenType::Add,
-                    "sub" => TokenType::Sub,
-                    "mul" => TokenType::Mul,
-                    "div" => TokenType::Div,
-                    "rem" => TokenType::Rem,
-                    "and" => TokenType::And,
-                    "or" => TokenType::Or,
-                    "xor" => TokenType::Xor,
-                    "shl" => TokenType::Shl,
-                    "lshr" => TokenType::Lshr,
-                    "ashr" => TokenType::Ashr,
-                    "eq" => TokenType::Eq,
-                    "ne" => TokenType::Ne,
-                    "lt" => TokenType::Lt,
-                    "le" => TokenType::Le,
-                    "gt" => TokenType::Gt,
-                    "ge" => TokenType::Ge,
-                    "not" => TokenType::Not,
-                    "neg" => TokenType::Neg,
-                    "load" => TokenType::Load,
-                    "store" => TokenType::Store,
-                    "alloc_stack" => TokenType::AllocStack,
-                    "alloc_heap" => TokenType::AllocHeap,
-                    "free_heap" => TokenType::FreeHeap,
-                    "getelementptr" => TokenType::GetElementPtr,
-                    "call" => TokenType::Call,
-                    "syscall" => TokenType::Syscall,
-                    "phi" => TokenType::Phi,
-                    "select" => TokenType::Select,
-                    "ret" => TokenType::Ret,
-                    "br" => TokenType::Br,
-                    "br_cond" => TokenType::BrCond,
-                    "switch" => TokenType::Switch,
-                    "i1" => TokenType::I1,
-                    "i8" => TokenType::I8,
-                    "i16" => TokenType::I16,
-                    "i32" => TokenType::I32,
-                    "i64" => TokenType::I64,
-                    "f32" => TokenType::F32,
-                    "f64" => TokenType::F64,
-                    "unit" => TokenType::Unit,
-                    "ptr" => TokenType::Ptr,
-                    "array" => TokenType::Array,
-                    _ => {
-                        // Check if it's a label (ends with :)
-                        if let Some(&':') = self.peek() {
-                            // It's a label definition, but the colon is a separate token in our logic?
-                            // Actually, BasicBlock ::= LABEL ":" ...
-                            // So we can return Identifier here and Colon next.
-                            // Or we can have a Label token.
-                            // Let's stick to Identifier and let parser handle it,
-                            // OR if we want to be strict about LABEL regex.
-                            TokenType::Identifier(ident)
-                        } else {
-                            TokenType::Identifier(ident)
-                        }
-                    }
-                }
-            }
-            _ => TokenType::Identifier(c.to_string()), // Fallback
-        };
-
-        Token { kind, line: start_line, col: start_col }
-    }
-
-    fn lex_number(&mut self, first: char, line: usize, col: usize) -> Token {
+        self.advance_n(1); // Skip "
         let mut s = String::new();
-        s.push(first);
-        let mut is_float = false;
 
-        while let Some(&ch) = self.peek() {
-            if ch.is_digit(10) {
-                s.push(self.advance().unwrap());
-            } else if ch == '.' && !is_float {
-                is_float = true;
-                s.push(self.advance().unwrap());
-            } else {
+        while self.pos < self.input.len() {
+            let c = self.input[self.pos..].chars().next().unwrap();
+            if c == '"' {
+                self.advance_n(1);
                 break;
             }
+
+            if c == '\\' {
+                self.advance_n(1);
+                if self.pos < self.input.len() {
+                    let escaped = self.input[self.pos..].chars().next().unwrap();
+                    match escaped {
+                        'n' => s.push('\n'),
+                        't' => s.push('\t'),
+                        '0' => s.push('\0'),
+                        _ => s.push(escaped),
+                    }
+                    self.advance_n(escaped.len_utf8());
+                }
+            } else {
+                s.push(c);
+                self.advance_n(c.len_utf8());
+            }
         }
 
-        if is_float {
-            Token { kind: TokenType::Float(s.parse().unwrap_or(0.0)), line, col }
-        } else {
-            Token { kind: TokenType::Integer(s.parse().unwrap_or(0)), line, col }
+        Token { kind: TokenType::StringLiteral(s), line: start_line, col: start_col }
+    }
+
+    pub fn next_token(&mut self) -> Token {
+        self.skip_whitespace_and_comments();
+
+        if self.pos >= self.input.len() {
+            return Token { kind: TokenType::EOF, line: self.line, col: self.col };
         }
+
+        let start_line = self.line;
+        let start_col = self.col;
+        let remaining = &self.input[self.pos..];
+
+        // Handle String Literal manually
+        if remaining.starts_with('"') {
+            return self.lex_string();
+        }
+
+        // Try DFA
+        if let Some((token_name, text)) = self.dfa.match_token(remaining) {
+            let kind = match token_name.as_str() {
+                "KW_FUNC" => TokenType::Func,
+                "KW_DECL" => TokenType::Decl,
+                "KW_GLOBAL" => TokenType::Global,
+                "KW_TYPE" => TokenType::Type,
+                "KW_STRUCT" => TokenType::Struct,
+                "KW_IMPORT" => TokenType::Import,
+                "KW_AS" => TokenType::As,
+                "KW_PUB" => TokenType::Pub,
+
+                "KW_ADD" => TokenType::Add,
+                "KW_SUB" => TokenType::Sub,
+                "KW_MUL" => TokenType::Mul,
+                "KW_DIV" => TokenType::Div,
+                "KW_REM" => TokenType::Rem,
+                "KW_AND" => TokenType::And,
+                "KW_OR" => TokenType::Or,
+                "KW_XOR" => TokenType::Xor,
+                "KW_SHL" => TokenType::Shl,
+                "KW_LSHR" => TokenType::Lshr,
+                "KW_ASHR" => TokenType::Ashr,
+                "KW_EQ" => TokenType::Eq,
+                "KW_NE" => TokenType::Ne,
+                "KW_LT" => TokenType::Lt,
+                "KW_LE" => TokenType::Le,
+                "KW_GT" => TokenType::Gt,
+                "KW_GE" => TokenType::Ge,
+                "KW_NOT" => TokenType::Not,
+                "KW_NEG" => TokenType::Neg,
+                "KW_LOAD" => TokenType::Load,
+                "KW_STORE" => TokenType::Store,
+                "KW_ALLOC_STACK" => TokenType::AllocStack,
+                "KW_ALLOC_HEAP" => TokenType::AllocHeap,
+                "KW_FREE_HEAP" => TokenType::FreeHeap,
+                "KW_GETELEMENTPTR" => TokenType::GetElementPtr,
+                "KW_CALL" => TokenType::Call,
+                "KW_SYSCALL" => TokenType::Syscall,
+                "KW_PHI" => TokenType::Phi,
+                "KW_SELECT" => TokenType::Select,
+                "KW_RET" => TokenType::Ret,
+                "KW_BR" => TokenType::Br,
+                "KW_BR_COND" => TokenType::BrCond,
+                "KW_SWITCH" => TokenType::Switch,
+
+                "TY_I1" => TokenType::I1,
+                "TY_I8" => TokenType::I8,
+                "TY_I16" => TokenType::I16,
+                "TY_I32" => TokenType::I32,
+                "TY_I64" => TokenType::I64,
+                "TY_F32" => TokenType::F32,
+                "TY_F64" => TokenType::F64,
+                "TY_UNIT" => TokenType::Unit,
+                "TY_PTR" => TokenType::Ptr,
+                "TY_ARRAY" => TokenType::Array,
+
+                "SYM_ARROW" => TokenType::Arrow,
+                "SYM_DOTDOTDOT" => TokenType::DotDotDot,
+                "SYM_LPAREN" => TokenType::LParen,
+                "SYM_RPAREN" => TokenType::RParen,
+                "SYM_LBRACE" => TokenType::LBrace,
+                "SYM_RBRACE" => TokenType::RBrace,
+                "SYM_LBRACKET" => TokenType::LBracket,
+                "SYM_RBRACKET" => TokenType::RBracket,
+                "SYM_COMMA" => TokenType::Comma,
+                "SYM_COLON" => TokenType::Colon,
+                "SYM_EQUAL" => TokenType::Equal,
+                "SYM_STAR" => TokenType::Star,
+                "SYM_LT" => TokenType::Lt,
+                "SYM_GT" => TokenType::Gt,
+
+                "ID_LOCAL" | "ID_GLOBAL" | "ID" => TokenType::Identifier(text.clone()),
+
+                "INTEGER" => TokenType::Integer(text.parse().unwrap_or(0)),
+                "FLOAT" => TokenType::Float(text.parse().unwrap_or(0.0)),
+
+                _ => TokenType::Identifier(text.clone()),
+            };
+
+            self.advance_n(text.len());
+            return Token { kind, line: start_line, col: start_col };
+        }
+
+        // Fallback for single chars (like - if not matched by number, or others)
+        let c = remaining.chars().next().unwrap();
+        let kind = TokenType::Identifier(c.to_string());
+        self.advance_n(c.len_utf8());
+        Token { kind, line: start_line, col: start_col }
     }
 }
+

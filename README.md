@@ -44,6 +44,19 @@ export {
     struct1
 }
 ```
+
+## 标准库
+kir 提供了一个简单的运行时库，包含以下常用函数：
+
+### I/O
+- `decl print(ptr<i8> fmt, ...) -> unit`: 格式化输出 (类似 C 的 printf)
+- `decl input(ptr<i8> fmt, ...) -> i32`: 格式化输入 (类似 C 的 scanf)
+- `decl println(ptr<i8> s) -> unit`: 输出字符串并换行
+
+### 内存管理
+- `decl kir_malloc(i64 size) -> ptr<unit>`: 分配堆内存
+- `decl kir_free(ptr<unit> p) -> unit`: 释放堆内存
+
 ## 示例
 下面是一个简单的 kir 程序示例，展示了 SSA 形式和控制流：
 ```
