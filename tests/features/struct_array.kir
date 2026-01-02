@@ -1,0 +1,62 @@
+decl print(ptr<i8> fmt, ...) -> unit
+
+type %Point = struct { i32, i32 }
+type %Rect = struct { %Point, %Point }
+
+func main() -> i32 {
+entry:
+    ; Test simple struct
+    %p = alloc_stack %Point
+    %px = getelementptr %Point %p, 0, 0
+    store i32 10, ptr<i32> %px
+    %py = getelementptr %Point %p, 0, 1
+    store i32 20, ptr<i32> %py
+
+    %vx = load i32, ptr<i32> %px
+    %vy = load i32, ptr<i32> %py
+    call unit print("Point: (%d, %d)\n", %vx, %vy)
+
+    ; Test nested struct
+    %r = alloc_stack %Rect
+    ; r.p1.x
+    %r_p1_x = getelementptr %Rect %r, 0, 0, 0
+    store i32 1, ptr<i32> %r_p1_x
+    ; r.p1.y
+    %r_p1_y = getelementptr %Rect %r, 0, 0, 1
+    store i32 2, ptr<i32> %r_p1_y
+    ; r.p2.x
+    %r_p2_x = getelementptr %Rect %r, 0, 1, 0
+    store i32 3, ptr<i32> %r_p2_x
+    ; r.p2.y
+    %r_p2_y = getelementptr %Rect %r, 0, 1, 1
+    store i32 4, ptr<i32> %r_p2_y
+
+    %v_r_p1_x = load i32, ptr<i32> %r_p1_x
+    %v_r_p1_y = load i32, ptr<i32> %r_p1_y
+    %v_r_p2_x = load i32, ptr<i32> %r_p2_x
+    %v_r_p2_y = load i32, ptr<i32> %r_p2_y
+    call unit print("Rect: [(%d, %d), (%d, %d)]\n", %v_r_p1_x, %v_r_p1_y, %v_r_p2_x, %v_r_p2_y)
+
+    ; Test array of structs
+    %arr = alloc_stack array[2 x %Point]
+    ; arr[0].x
+    %arr_0_x = getelementptr array[2 x %Point] %arr, 0, 0, 0
+    store i32 100, ptr<i32> %arr_0_x
+    ; arr[0].y
+    %arr_0_y = getelementptr array[2 x %Point] %arr, 0, 0, 1
+    store i32 200, ptr<i32> %arr_0_y
+    ; arr[1].x
+    %arr_1_x = getelementptr array[2 x %Point] %arr, 0, 1, 0
+    store i32 300, ptr<i32> %arr_1_x
+    ; arr[1].y
+    %arr_1_y = getelementptr array[2 x %Point] %arr, 0, 1, 1
+    store i32 400, ptr<i32> %arr_1_y
+
+    %v_arr_0_x = load i32, ptr<i32> %arr_0_x
+    %v_arr_0_y = load i32, ptr<i32> %arr_0_y
+    %v_arr_1_x = load i32, ptr<i32> %arr_1_x
+    %v_arr_1_y = load i32, ptr<i32> %arr_1_y
+    call unit print("Array: [(%d, %d), (%d, %d)]\n", %v_arr_0_x, %v_arr_0_y, %v_arr_1_x, %v_arr_1_y)
+
+    ret i32 0
+}

@@ -38,18 +38,18 @@ fn main() {
         return;
     }
 
-    let mut all_functions = Vec::new();
+    let mut all_items = Vec::new();
 
     for filename in &input_files {
         let input = preprocessor::preprocess(filename);
         let lexer = lexer::Lexer::new(&input);
         let mut parser = parser::Parser::new(lexer);
-        let functions = parser.parse_program();
-        all_functions.extend(functions);
+        let items = parser.parse_program();
+        all_items.extend(items);
     }
 
     let mut codegen = codegen::CodeGen::new();
-    let ir = codegen.generate(&all_functions);
+    let ir = codegen.generate(&all_items);
 
     // Ensure output directory exists
     let output_dir = "target/simple_c_output";

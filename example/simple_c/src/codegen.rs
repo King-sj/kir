@@ -1,4 +1,4 @@
-use crate::parser::{Stmt, Expr, Op, Function};
+use crate::parser::{Stmt, Expr, Op, Function, TopLevel};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,11 +41,22 @@ impl CodeGen {
         self.output.push('\n');
     }
 
-    pub fn generate(&mut self, functions: &[Function]) -> String {
+    pub fn generate(&mut self, items: &[TopLevel]) -> String {
         self.emit("decl print_int(i64 %val) -> unit");
 
-        for func in functions {
-            self.gen_function(func);
+        for item in items {
+            match item {
+                TopLevel::Function(func) => self.gen_function(func),
+                TopLevel::Global(name, size) => {
+                    self.emit(&format!("global {} = zeroinit array<i64, {}>", name, size));
+                    // We need to register global name so we know it's a pointer.
+                    // But locals map is cleared per function.
+                    // We need a global map or check if variable is not in locals.
+                }
+                TopLevel::GlobalScalar(name, val) => {
+                    self.emit(&format!("global {} = const i64 {}", name, val));
+                }
+            }
         }
         self.output.clone()
     }
@@ -81,6 +92,23 @@ impl CodeGen {
         self.emit("}");
     }
 
+    fn is_terminator(&self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::Return(_) => true,
+            Stmt::Block(stmts) => {
+                if let Some(last) = stmts.last() {
+                    self.is_terminator(last)
+                } else {
+                    false
+                }
+            }
+            Stmt::If(_, then_block, Some(else_block)) => {
+                self.is_terminator(then_block) && self.is_terminator(else_block)
+            }
+            _ => false,
+        }
+    }
+
     fn gen_stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Decl(name, expr) => {
@@ -90,6 +118,11 @@ impl CodeGen {
                 let (val, ty) = self.gen_expr(expr);
                 let val = self.cast_to_i64(val, ty);
                 self.emit(&format!("store i64 {}, ptr<i64> {}", val, ptr));
+            }
+            Stmt::DeclArray(name, size) => {
+                let ptr = self.new_reg();
+                self.emit(&format!("{} = alloc_stack array<i64, {}>", ptr, size));
+                self.locals.insert(name.clone(), ptr.clone());
             }
             Stmt::Expr(expr) => {
                 self.gen_expr(expr);
@@ -117,17 +150,23 @@ impl CodeGen {
 
                     self.emit(&format!("{}:", then_label));
                     self.gen_stmt(then_block);
-                    self.emit(&format!("br {}", merge_label));
+                    if !self.is_terminator(then_block) {
+                        self.emit(&format!("br {}", merge_label));
+                    }
 
                     self.emit(&format!("{}:", else_label));
                     self.gen_stmt(else_b);
-                    self.emit(&format!("br {}", merge_label));
+                    if !self.is_terminator(else_b) {
+                        self.emit(&format!("br {}", merge_label));
+                    }
                 } else {
                     self.emit(&format!("br_cond {}, {}, {}", cond_val, then_label, merge_label));
 
                     self.emit(&format!("{}:", then_label));
                     self.gen_stmt(then_block);
-                    self.emit(&format!("br {}", merge_label));
+                    if !self.is_terminator(then_block) {
+                        self.emit(&format!("br {}", merge_label));
+                    }
                 }
                 self.emit(&format!("{}:", merge_label));
             }
@@ -187,7 +226,11 @@ impl CodeGen {
         match ty {
             Type::I1 => val,
             Type::I64 => {
-                let res = self.new_reg();
+                let res = if let Some(p) = self.locals.get(name) {
+                    p.clone()
+                } else {
+                    format!("@{}", name)
+                }
                 self.emit(&format!("{} = ne i64 {}, 0", res, val));
                 res
             }
@@ -241,7 +284,11 @@ impl CodeGen {
 
                 let args_str = arg_vals.iter().map(|v| format!("{}", v)).collect::<Vec<_>>().join(", ");
 
-                if name == "print_int" {
+                if name == "print_if let Some(p) = self.locals.get(name) {
+                            p.clone()
+                        } else {
+                            format!("@{}", name)
+                        }
                      self.emit(&format!("call unit print_int({})", args_str));
                      ("0".to_string(), Type::I64)
                 } else {
@@ -250,13 +297,61 @@ impl CodeGen {
                      (res, Type::I64)
                 }
             }
-            Expr::Assignment(name, expr) => {
-                let ptr = self.locals.get(name).expect(&format!("Undefined variable {}", name)).clone();
-                let (val, ty) = self.gen_expr(expr);
+            Expr::Assignment(left, right) => {
+                let (val, ty) = self.gen_expr(right);
                 let val = self.cast_to_i64(val, ty);
-                self.emit(&format!("store i64 {}, ptr<i64> {}", val, ptr));
+
+                match &**left {
+                    Expr::Var(name) => {
+                        let ptr = self.locals.get(name).expect(&format!("Undefined variable {}", name)).clone();
+                        self.emit(&format!("store i64 {}, ptr<i64> {}", val, ptr));
+                    }
+                    Expr::Index(arr, idx) => {
+                        let (arr_ptr, _) = self.gen_lvalue(arr);
+                        let (idx_val, idx_ty) = self.gen_expr(idx);
+                        let idx_val = self.cast_to_i64(idx_val, idx_ty);
+
+                        let elem_ptr = self.new_reg();
+                        self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
+                        self.emit(&format!("store i64 {}, ptr<i64> {}", val, elem_ptr));
+                    }
+                    _ => panic!("Invalid assignment target"),
+                }
                 (val, Type::I64)
             }
+            Expr::Index(arr, idx) => {
+                let (arr_ptr, _) = self.gen_lvalue(arr);
+                let (idx_val, idx_ty) = self.gen_expr(idx);
+                let idx_val = self.cast_to_i64(idx_val, idx_ty);
+
+                let elem_ptr = self.new_reg();
+                self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
+                let val = self.new_reg();
+                self.emit(&format!("{} = load i64, ptr<i64> {}", val, elem_ptr));
+                (val, Type::I64)
+            }
+        }
+    }
+
+    fn gen_lvalue(&mut self, expr: &Expr) -> (String, Type) {
+        match expr {
+            Expr::Var(name) => {
+                if let Some(ptr) = self.locals.get(name) {
+                    (ptr.clone(), Type::I64)
+                } else {
+                    (format!("@{}", name), Type::I64)
+                }
+            }
+            Expr::Index(arr, idx) => {
+                let (arr_ptr, _) = self.gen_lvalue(arr);
+                let (idx_val, idx_ty) = self.gen_expr(idx);
+                let idx_val = self.cast_to_i64(idx_val, idx_ty);
+
+                let elem_ptr = self.new_reg();
+                self.emit(&format!("{} = getelementptr i64, ptr<i64> {}, i64 {}", elem_ptr, arr_ptr, idx_val));
+                (elem_ptr, Type::I64)
+            }
+            _ => panic!("Expected lvalue"),
         }
     }
 }

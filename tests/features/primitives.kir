@@ -1,0 +1,18 @@
+decl print(ptr<i8> fmt, ...) -> unit
+
+func main() -> i32 {
+entry:
+    ; i8
+    %v_i8 = add i8 10, 20
+    call unit print("i8: %d\n", %v_i8)
+
+    ; i16
+    %v_i16 = add i16 1000, 2000
+    call unit print("i16: %d\n", %v_i16)
+
+    ; i64
+    %v_i64 = add i64 10000000000, 20000000000
+    call unit print("i64: %lld\n", %v_i64)
+
+    ret i32 0
+}

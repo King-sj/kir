@@ -17,6 +17,8 @@ pub enum Token {
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Semi,
     Eq, // ==
     Lt, // <
@@ -51,6 +53,8 @@ impl<'a> Lexer<'a> {
             ')' => { self.advance(); Token::RParen }
             '{' => { self.advance(); Token::LBrace }
             '}' => { self.advance(); Token::RBrace }
+            '[' => { self.advance(); Token::LBracket }
+            ']' => { self.advance(); Token::RBracket }
             ';' => { self.advance(); Token::Semi }
             ',' => { self.advance(); Token::Comma }
             '=' => {

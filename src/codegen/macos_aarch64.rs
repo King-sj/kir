@@ -11,6 +11,7 @@ pub struct CodeGen {
     module_name: String,
     decls: HashMap<String, bool>, // name -> is_decl
     func_signatures: HashMap<String, (usize, bool)>, // name -> (param_count, is_variadic)
+    struct_defs: HashMap<String, Vec<Type>>, // name -> fields
 }
 
 impl CodeGen {
@@ -25,6 +26,7 @@ impl CodeGen {
             module_name,
             decls: HashMap::new(),
             func_signatures: HashMap::new(),
+            struct_defs: HashMap::new(),
         }
     }
 
@@ -97,6 +99,9 @@ impl CodeGen {
                 }
                 TopLevel::Global(global) => {
                     self.decls.insert(global.name.clone(), false);
+                }
+                TopLevel::Struct(def) => {
+                    self.struct_defs.insert(def.name.clone(), def.fields.clone());
                 }
                 _ => {}
             }
@@ -290,6 +295,24 @@ impl CodeGen {
             Type::I32 | Type::F32 => 4,
             Type::I64 | Type::F64 | Type::Ptr(_) => 8,
             Type::Array(size, inner) => *size as usize * self.get_type_size(inner),
+            Type::Struct(fields) => {
+                let mut size = 0;
+                for field in fields {
+                    size += self.get_type_size(field);
+                }
+                size
+            }
+            Type::Named(name) => {
+                if let Some(fields) = self.struct_defs.get(name) {
+                    let mut size = 0;
+                    for field in fields {
+                        size += self.get_type_size(field);
+                    }
+                    size
+                } else {
+                    8
+                }
+            }
             Type::Unit => 0,
             _ => 8,
         }
@@ -388,28 +411,60 @@ impl CodeGen {
                 let mut element_ty = ty.clone();
 
                 for (i, idx) in indices.iter().enumerate() {
-                    self.load_operand(idx, "w1");
-                    self.output.push_str("    sxtw x1, w1\n");
-                    let step_size = if i == 0 {
-                        self.get_type_size(&element_ty)
-                    } else {
-                        match element_ty {
-                            Type::Array(_, inner) => {
-                                let s = self.get_type_size(&inner);
-                                element_ty = *inner;
-                                s
-                            }
-                            Type::Ptr(inner) => {
-                                let s = self.get_type_size(&inner);
-                                element_ty = *inner;
-                                s
-                            }
-                            _ => 0
+                    if i == 0 {
+                        self.load_operand(idx, "w1");
+                        self.output.push_str("    sxtw x1, w1\n");
+                        let step_size = self.get_type_size(&element_ty);
+                        self.output.push_str(&format!("    mov x2, #{}\n", step_size));
+                        self.output.push_str("    mul x1, x1, x2\n");
+                        self.output.push_str("    add x0, x0, x1\n");
+                        continue;
+                    }
+
+                    // Resolve Named type
+                    while let Type::Named(name) = &element_ty {
+                        if let Some(fields) = self.struct_defs.get(name) {
+                             element_ty = Type::Struct(fields.clone());
+                        } else {
+                            break;
                         }
-                    };
-                    self.output.push_str(&format!("    mov x2, #{}\n", step_size));
-                    self.output.push_str("    mul x1, x1, x2\n");
-                    self.output.push_str("    add x0, x0, x1\n");
+                    }
+
+                    match element_ty.clone() {
+                        Type::Array(_, inner) => {
+                            self.load_operand(idx, "w1");
+                            self.output.push_str("    sxtw x1, w1\n");
+                            let step_size = self.get_type_size(&inner);
+                            self.output.push_str(&format!("    mov x2, #{}\n", step_size));
+                            self.output.push_str("    mul x1, x1, x2\n");
+                            self.output.push_str("    add x0, x0, x1\n");
+                            element_ty = *inner;
+                        }
+                        Type::Struct(fields) => {
+                            let field_idx = match idx {
+                                Operand::Const(ConstValue::Int(val)) => *val as usize,
+                                _ => panic!("Struct index must be constant integer"),
+                            };
+
+                            let mut offset = 0;
+                            for k in 0..field_idx {
+                                offset += self.get_type_size(&fields[k]);
+                            }
+
+                            self.output.push_str(&format!("    add x0, x0, #{}\n", offset));
+                            element_ty = fields[field_idx].clone();
+                        }
+                        Type::Ptr(inner) => {
+                            self.load_operand(idx, "w1");
+                            self.output.push_str("    sxtw x1, w1\n");
+                            let step_size = self.get_type_size(&inner);
+                            self.output.push_str(&format!("    mov x2, #{}\n", step_size));
+                            self.output.push_str("    mul x1, x1, x2\n");
+                            self.output.push_str("    add x0, x0, x1\n");
+                            element_ty = *inner;
+                        }
+                        _ => {}
+                    }
                 }
                 if let Some(d) = dest { self.store_result("x0", d); }
             }

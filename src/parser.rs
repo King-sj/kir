@@ -447,6 +447,23 @@ impl<'a> Parser<'a> {
                 self.eat(TokenType::RBracket)?;
                 Ok(Type::Array(size, Box::new(ty)))
             }
+            TokenType::Struct => {
+                self.eat(TokenType::Struct)?;
+                self.eat(TokenType::LBrace)?;
+                let mut fields = Vec::new();
+                if !self.check(&TokenType::RBrace) {
+                    loop {
+                        fields.push(self.parse_type()?);
+                        if self.check(&TokenType::Comma) {
+                            self.eat(TokenType::Comma)?;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.eat(TokenType::RBrace)?;
+                Ok(Type::Struct(fields))
+            }
             TokenType::Func => {
                 self.eat(TokenType::Func)?;
                 self.eat(TokenType::Lt)?;
@@ -458,6 +475,11 @@ impl<'a> Parser<'a> {
                 }
                 self.eat(TokenType::Gt)?;
                 Ok(Type::Func(params, Box::new(ret)))
+            }
+            TokenType::Identifier(s) => {
+                let name = s.clone();
+                self.eat(TokenType::Identifier("".to_string()))?;
+                Ok(Type::Named(name))
             }
             _ => Err(format!("Expected type, found {:?}", self.current_token)),
         }

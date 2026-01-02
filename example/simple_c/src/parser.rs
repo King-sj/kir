@@ -1,6 +1,13 @@
 use crate::lexer::{Lexer, Token};
 
 #[derive(Debug)]
+pub enum TopLevel {
+    Function(Function),
+    Global(String, i64), // name, size (0 for scalar)
+    GlobalScalar(String, i64), // name, initial_value
+}
+
+#[derive(Debug)]
 pub struct Function {
     pub name: String,
     pub args: Vec<String>,
@@ -14,6 +21,7 @@ pub enum Stmt {
     While(Expr, Box<Stmt>),
     Block(Vec<Stmt>),
     Decl(String, Expr),
+    DeclArray(String, i64),
     Expr(Expr),
 }
 
@@ -23,7 +31,8 @@ pub enum Expr {
     Var(String),
     Binary(Box<Expr>, Op, Box<Expr>),
     Call(String, Vec<Expr>),
-    Assignment(String, Box<Expr>),
+    Assignment(Box<Expr>, Box<Expr>), // lvalue, rvalue
+    Index(Box<Expr>, Box<Expr>), // array, index
 }
 
 #[derive(Debug)]
@@ -43,22 +52,22 @@ impl<'a> Parser<'a> {
     }
 
     fn eat(&mut self, token: Token) {
-        if std::mem::discriminant(&self.current_token) == std::mem::discriminant(&token) {
+        if self.current_token == token {
             self.current_token = self.lexer.next_token();
         } else {
             panic!("Expected {:?}, got {:?}", token, self.current_token);
         }
     }
 
-    pub fn parse_program(&mut self) -> Vec<Function> {
-        let mut functions = Vec::new();
+    pub fn parse_program(&mut self) -> Vec<TopLevel> {
+        let mut items = Vec::new();
         while self.current_token != Token::EOF {
-            functions.push(self.parse_function());
+            items.push(self.parse_top_level());
         }
-        functions
+        items
     }
 
-    fn parse_function(&mut self) -> Function {
+    fn parse_top_level(&mut self) -> TopLevel {
         self.eat(Token::Int);
         let name = match &self.current_token {
             Token::Main => {
@@ -70,34 +79,59 @@ impl<'a> Parser<'a> {
                 self.eat(Token::Identifier(String::new()));
                 n
             },
-            _ => panic!("Expected function name, got {:?}", self.current_token),
+            _ => panic!("Expected function or global name, got {:?}", self.current_token),
         };
 
-        self.eat(Token::LParen);
+        if self.current_token == Token::LParen {
+            self.eat(Token::LParen);
+            let mut args = Vec::new();
+            if self.current_token != Token::RParen {
+                loop {
+                    self.eat(Token::Int);
+                    if let Token::Identifier(arg_name) = &self.current_token {
+                        args.push(arg_name.clone());
+                        self.eat(Token::Identifier(String::new()));
+                    } else {
+                        panic!("Expected argument name");
+                    }
 
-        let mut args = Vec::new();
-        if self.current_token != Token::RParen {
-            loop {
-                self.eat(Token::Int);
-                if let Token::Identifier(arg_name) = &self.current_token {
-                    args.push(arg_name.clone());
-                    self.eat(Token::Identifier(String::new()));
-                } else {
-                    panic!("Expected argument name");
-                }
-
-                if self.current_token == Token::Comma {
-                    self.eat(Token::Comma);
-                } else {
-                    break;
+                    if self.current_token == Token::Comma {
+                        self.eat(Token::Comma);
+                    } else {
+                        break;
+                    }
                 }
             }
+            self.eat(Token::RParen);
+            let body = self.parse_block();
+            TopLevel::Function(Function { name, args, body })
+        } else if self.current_token == Token::LBracket {
+            self.eat(Token::LBracket);
+            let size = if let Token::Number(n) = self.current_token {
+                self.eat(Token::Number(0));
+                n
+            } else {
+                panic!("Expected number for array size");
+            };
+            self.eat(Token::RBracket);
+            self.eat(Token::Semi);
+            TopLevel::Global(name, size)
+        } else if self.current_token == Token::Assign {
+            self.eat(Token::Assign);
+            let val = if let Token::Number(n) = self.current_token {
+                self.eat(Token::Number(0));
+                n
+            } else {
+                panic!("Expected number for global init");
+            };
+            self.eat(Token::Semi);
+            TopLevel::GlobalScalar(name, val)
+        } else if self.current_token == Token::Semi {
+             self.eat(Token::Semi);
+             TopLevel::GlobalScalar(name, 0)
+        } else {
+            panic!("Unexpected token at top level: {:?}", self.current_token);
         }
-
-        self.eat(Token::RParen);
-        let body = self.parse_block();
-
-        Function { name, args, body }
     }
 
     fn parse_block(&mut self) -> Stmt {
@@ -116,10 +150,26 @@ impl<'a> Parser<'a> {
                 self.eat(Token::Int);
                 if let Token::Identifier(name) = self.current_token.clone() {
                     self.eat(Token::Identifier("".to_string()));
-                    self.eat(Token::Assign);
-                    let expr = self.parse_expr();
-                    self.eat(Token::Semi);
-                    Stmt::Decl(name, expr)
+
+                    if self.current_token == Token::LBracket {
+                        // Array declaration: int a[10];
+                        self.eat(Token::LBracket);
+                        let size = if let Token::Number(n) = self.current_token {
+                            self.eat(Token::Number(0));
+                            n
+                        } else {
+                            panic!("Expected number for array size");
+                        };
+                        self.eat(Token::RBracket);
+                        self.eat(Token::Semi);
+                        Stmt::DeclArray(name, size)
+                    } else {
+                        // Variable declaration: int a = 10;
+                        self.eat(Token::Assign);
+                        let expr = self.parse_expr();
+                        self.eat(Token::Semi);
+                        Stmt::Decl(name, expr)
+                    }
                 } else {
                     panic!("Expected identifier after int");
                 }
@@ -166,10 +216,11 @@ impl<'a> Parser<'a> {
         if self.current_token == Token::Assign {
             self.eat(Token::Assign);
             let right = self.parse_expr();
-            if let Expr::Var(name) = left {
-                return Expr::Assignment(name, Box::new(right));
-            } else {
-                panic!("Invalid lvalue for assignment");
+            match left {
+                Expr::Var(_) | Expr::Index(_, _) => {
+                    return Expr::Assignment(Box::new(left), Box::new(right));
+                }
+                _ => panic!("Invalid lvalue for assignment"),
             }
         }
         left
@@ -177,10 +228,15 @@ impl<'a> Parser<'a> {
 
     fn parse_equality(&mut self) -> Expr {
         let mut left = self.parse_relational();
-        while self.current_token == Token::Eq {
-            self.eat(Token::Eq);
-            let right = self.parse_relational();
-            left = Expr::Binary(Box::new(left), Op::Eq, Box::new(right));
+        loop {
+            match self.current_token {
+                Token::Eq => {
+                    self.eat(Token::Eq);
+                    let right = self.parse_relational();
+                    left = Expr::Binary(Box::new(left), Op::Eq, Box::new(right));
+                }
+                _ => break,
+            }
         }
         left
     }
@@ -265,6 +321,12 @@ impl<'a> Parser<'a> {
                     }
                     self.eat(Token::RParen);
                     Expr::Call(name, args)
+                } else if self.current_token == Token::LBracket {
+                    // Array access: a[i]
+                    self.eat(Token::LBracket);
+                    let index = self.parse_expr();
+                    self.eat(Token::RBracket);
+                    Expr::Index(Box::new(Expr::Var(name)), Box::new(index))
                 } else {
                     Expr::Var(name)
                 }

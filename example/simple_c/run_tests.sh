@@ -81,22 +81,35 @@ run_fail_test() {
     echo "--------------------------------"
 }
 
-# Single file tests
-run_test "basic_arithmetic" tests/basic_arithmetic.c
-run_test "loop" tests/loop.c
-run_test "if_else" tests/if_else.c
-run_test "function_call" tests/function_call.c
+# Auto-detect single file tests
+for test_file in tests/*.c; do
+    name=$(basename "$test_file" .c)
+
+    # Skip special files
+    if [[ "$name" == "multi_file_main" ]] || \
+       [[ "$name" == "lib_math" ]] || \
+       [[ "$name" == error_* ]]; then
+        continue
+    fi
+
+    # Check if .ans exists
+    if [ -f "tests/$name.ans" ]; then
+        run_test "$name" "$test_file"
+    fi
+done
 
 # Multi file test
 run_test "multi_file" tests/multi_file_main.c tests/lib_math.c
 echo "========================================"
 
 # Include test
-run_test "include_test" tests/include_test.c
+# run_test "include_test" tests/include_test.c # Already covered by auto-detect
 
 # Error tests
-run_fail_test "error_syntax" tests/error_syntax.c
-run_fail_test "error_undefined_var" tests/error_undefined_var.c
+for test_file in tests/error_*.c; do
+    name=$(basename "$test_file" .c)
+    run_fail_test "$name" "$test_file"
+done
 
 echo "========================================"
 echo "Summary:"
